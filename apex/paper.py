@@ -19,7 +19,7 @@ def paper_cycle(root,state,obs,key,champion):
     ix=b.index.searchsorted(last,side="right");p=lock["spec"]
     # Full bar must begin after lock (including for historically delayed observations).
     earliest=pd.Timestamp(lock["locked_at"])+pd.Timedelta(seconds=FRAMES[obs.frame])
-    ix=max(ix,b.index.searchsorted(earliest,side="left"))
+    ix=int(max(ix,b.index.searchsorted(earliest,side="left")))
     chunk=max(96,2*p["max_hold"]+2)
     if ix==0 and b.index[0]>last:
         return {"status":"GAP_OR_EXPIRED","last_seen_bar":str(last)}

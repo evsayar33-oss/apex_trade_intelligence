@@ -8,7 +8,13 @@ from .strategies import digest
 def read(path,default):
     return json.loads(path.read_text()) if path.exists() else default
 
-def canonical(x):return json.dumps(x,ensure_ascii=False,sort_keys=True,separators=(",",":"),allow_nan=False).encode()
+def _scalar(value):
+    import numpy as np
+    if isinstance(value,np.generic):
+        result=value.item()
+        if type(result) in (str,int,float,bool):return result
+    raise TypeError("Unsupported evidence value type: "+type(value).__name__)
+def canonical(x):return json.dumps(x,ensure_ascii=False,sort_keys=True,separators=(",",":"),allow_nan=False,default=_scalar).encode()
 def atomic(path,x,limit=MAX_SNAPSHOT_BYTES):
     raw=canonical(x)
     if len(raw)>limit:raise RuntimeError("CAPACITY_SNAPSHOT_LIMIT")
