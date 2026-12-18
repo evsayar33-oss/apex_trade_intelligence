@@ -21,6 +21,9 @@ ASSETS = {
 FRAMES = {"5m":300,"15m":900,"30m":1800,"1h":3600,"4h":14400,"1d":86400,"1w":604800}
 RESEARCH_FRAMES = ("1d","1h","4h","15m","5m","30m","1w")
 MIN_BARS = 600
+# Weekly crypto history cannot reach 600 weeks on younger venues. Shorter weekly
+# history is diagnostic only; it cannot qualify a forward candidate.
+def minimum_bars(frame): return 320 if frame == '1w' else MIN_BARS
 MIN_TRADES = 25
 MAX_BARS = 20000
 MAX_TRIALS_PER_CELL = 72

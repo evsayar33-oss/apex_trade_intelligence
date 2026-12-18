@@ -35,5 +35,10 @@ def segment(asset,frame,end_month,months,budget,now):
             if frame!="1h":raise Unavailable("only hourly Dukascopy archive implemented")
             template=dukascopy_month(asset,str(m),budget,now)
         frames.append(template.bars)
-    template.bars=validate(pd.concat(frames),now,FRAMES[frame],asset in ("BTC","ETH"))
+    combined=pd.concat(frames)
+    if asset in ("BTC","ETH"):
+        expected=pd.Timedelta(seconds=FRAMES[frame])
+        if len(combined)>1 and (combined.index.to_series().diff().iloc[1:]!=expected).any():
+            raise Unavailable("archive cohort has missing crypto bars")
+    template.bars=validate(combined,now,FRAMES[frame],asset in ("BTC","ETH"))
     return template

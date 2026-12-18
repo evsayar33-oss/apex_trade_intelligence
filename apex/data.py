@@ -7,7 +7,7 @@ from urllib.error import HTTPError, URLError
 import json, io, zipfile, time
 import numpy as np
 import pandas as pd
-from .config import ASSETS, FRAMES, MAX_HTTP_REQUESTS, MAX_RESPONSE_BYTES, MAX_BARS, MIN_BARS
+from .config import ASSETS, FRAMES, MAX_HTTP_REQUESTS, MAX_RESPONSE_BYTES, MAX_BARS, MIN_BARS, minimum_bars
 
 OHLCV=["open","high","low","close","volume"]
 class Unavailable(RuntimeError): pass
@@ -124,12 +124,16 @@ def yahoo(asset,frame,budget,now):
     if requested not in ("5m","15m","30m","1h","1d","1w"): raise Unavailable("unsupported interval")
     interval="1wk" if requested=="1w" else requested
     period={"5m":"60d","15m":"60d","30m":"60d","1h":"730d","1d":"max","1w":"max"}[requested]
-    seconds=FRAMES[requested]; error=None
-    for host in ("query1.finance.yahoo.com","query2.finance.yahoo.com"):
+    seconds=FRAMES[requested]; error=None;best=None
+    # Long-range continuous futures can have malformed or sparse vendor history.
+    # Retry bounded windows of the identical instrument, not an ETF substitution.
+    periods=(period,"10y","5y","2y") if requested in ("1d","1w") else (period,)
+    for window in periods:
+      for host in ("query1.finance.yahoo.com","query2.finance.yahoo.com"):
         try:
             params={"interval":interval,"includePrePost":"true"}
-            if period=="max":params.update(period1=946684800,period2=int(now.timestamp()))
-            else:params["range"]=period
+            if window=="max":params.update(period1=946684800,period2=int(now.timestamp()))
+            else:params["range"]=window
             url=f"https://{host}/v8/finance/chart/{quote(spec.reference,safe='')}?"+urlencode(params)
             result=budget.json(url)["chart"]["result"][0]
             dates=result["timestamp"]; q=result["indicators"]["quote"][0]
@@ -139,8 +143,12 @@ def yahoo(asset,frame,budget,now):
             df=pd.DataFrame({k:q[k] for k in OHLCV},index=idx).dropna()
             bars=validate(df,now,seconds,False)
             if frame=="4h": bars=resample(bars,"4h",4)
-            return Observation(asset,spec.reference,"yahoo",spec.kind if asset not in ("BTC","ETH") else "crypto_usd_reference",frame,bars,now,"provider_reported_volume",url.split("?")[0])
+            obs=Observation(asset,spec.reference,"yahoo",spec.kind if asset not in ("BTC","ETH") else "crypto_usd_reference",frame,bars,now,"provider_reported_volume",url)
+            if requested not in ("1d","1w") or (len(bars)>=minimum_bars(frame) and coverage(obs)>=.65):return obs
+            if best is None or coverage(obs)*len(bars)>coverage(best)*len(best.bars):best=obs
+            error=Unavailable("sparse history in "+window)
         except (Unavailable,ValueError,TypeError,KeyError,IndexError) as e:error=e
+    if best is not None:return best
     raise Unavailable(str(error))
 
 def resample(bars,target,parts):
@@ -155,9 +163,9 @@ def fetch(asset,frame,budget,now=None,research=False):
     best=None
     for fn in providers:
         try:
-            obs=fn(asset,frame,budget,now,pages=(4 if research and frame=="1d" else 2 if research else 1)) if fn is binance else fn(asset,frame,budget,now,pages=4) if fn is coinbase and research else fn(asset,frame,budget,now)
+            obs=fn(asset,frame,budget,now,pages=(4 if research else 1)) if fn is binance else fn(asset,frame,budget,now,pages=4) if fn is coinbase and research else fn(asset,frame,budget,now)
             obs.observed_at=max(now,now_utc())
-            if research and (len(obs.bars)<MIN_BARS or coverage(obs)<.65):
+            if research and (len(obs.bars)<minimum_bars(frame) or coverage(obs)<.65):
                 errors.append(f"{fn.__name__}: insufficient or sparse history")
                 if best is None or coverage(obs)*len(obs.bars)>coverage(best)*len(best.bars):best=obs
                 continue
@@ -177,7 +185,15 @@ def binance_archive(asset,frame,month,budget,now):
         if len(z.infolist())!=1 or z.infolist()[0].file_size>64*1024*1024: raise Unavailable("archive size")
         df=pd.read_csv(z.open(z.infolist()[0]),header=None)
     if not str(df.iloc[0,0]).isdigit():df=df.iloc[1:]
-    return parse_binance(df.values.tolist(),FRAMES[frame],now)
+    b=parse_binance(df.values.tolist(),FRAMES[frame],now)
+    # A strict parser may keep only the latest continuous suffix; archival cohorts
+    # require every expected bar of the full month (for intraday intervals).
+    if frame in ("5m","15m","30m","1h","4h","1d"):
+        start=pd.Timestamp(month+"-01",tz="UTC")
+        delta=pd.Timedelta(seconds=FRAMES[frame]);end=start+pd.offsets.MonthBegin()
+        if b.index[0]!=start+delta or b.index[-1]!=end or len(b)!=int((end-start)/delta):
+            raise Unavailable("archive month incomplete")
+    return b
 
 def bybit(asset,frame,budget,now,pages=2):
     intervals={"5m":"5","15m":"15","30m":"30","1h":"60","4h":"240","1d":"D","1w":"W"}
