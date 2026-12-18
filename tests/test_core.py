@@ -153,3 +153,16 @@ class Added(unittest.TestCase):
             def read(self,url):return b"time,CapMVRVCur\n2026-12-16,1.2\n2026-12-18,9"
         r=archived_mvrv("BTC",Mock(),pd.Timestamp("2026-12-18 12:00",tz="UTC"))
         self.assertAlmostEqual(r["mvrv"],1.2)
+    def test_initial_print_future_clock(self):
+        from apex.macro_history import prints
+        class Mock:
+            def json(self,url):
+                return {"output_type":4,"count":2,"observations":[{"date":"2026-09-01","realtime_start":"2026-10-10","value":"100"},{"date":"2026-10-01","realtime_start":"2026-11-10","value":"101"}]}
+        event=prints(Mock(),pd.Timestamp("2026-12-18",tz="UTC"),"CPIAUCSL","secret")
+        self.assertEqual(event[0][0],pd.Timestamp("2026-11-12",tz="UTC"))
+        self.assertAlmostEqual(event[0][1],.01)
+    def test_numpy_state_scalar_and_nonfinite(self):
+        import numpy as np
+        from apex.state import canonical
+        self.assertEqual(canonical({"n":np.int64(2)}),b'{"n":2}')
+        with self.assertRaises((ValueError,TypeError)):canonical({"n":np.float32(float("nan"))})

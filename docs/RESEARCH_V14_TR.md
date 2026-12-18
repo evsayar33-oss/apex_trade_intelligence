@@ -16,3 +16,7 @@
 
 ## Hâlen açık
 Gerçek CME/ICE kontrat/yürütme ve lisans, tarihsel piyasa konsensüsü, beklenmeyen haber kapsamı, tamamı 49 hücrede derin arşiv, çoklu seans doğrulaması, tam ölçekli fiziksel arşiv geri yükleme, uzun ileri gözlem ve eski repo eşdeğerliği. Streamlit Community Cloud'da hesap oturumu gerekir. Araştırma ve referans sonuçları al-sat izni değildir.
+
+## v1.4.1
+Üretimde gölge replay bekleme sayısı NumPy int64 türündeydi. Kanıt seri hale getirme, yalnız yerel JSON skalerine dönüştürülebilen NumPy türlerini kabul eder; NaN/sonsuzluk yine reddedilir. Gölge bekleme sayısı ayrıca doğrudan int yapılır.
+ALFRED output_type=4 ilk açıklama kayıtları ile BTC/ETH günlük native fiyatlarında 1/3/7 günlük ileri pencere teşhisi eklendi. Açıklamanın ABD yerel günü bitmeden bilgi kullanılmaz. Önceki ilk açıklama ile fark alınır; konsensüs sürprizi değildir. Eğitim medyanı sonraki zaman kesitine taşınır. Bu test bağımsız ileri performans ya da işlem onayı değildir.

@@ -110,7 +110,7 @@ with tab6:
     for key,c in cells.items():
         with st.expander(f"{key} — {c.get('status','—')} · {c.get('measured',0)} test"):
             st.write("Kaynak",c.get("data",{}));st.write("Son aday",c.get("champion",{}));st.write("İleri araştırma",c.get("paper",{}))
-    st.write("Teknik ve temel faktör birleşimleri / ileri ölçüm",research.get("factor_research",{}));arc,_=snapshot("archive_latest.json");st.write("Derin arşiv araştırması",arc)
+    st.write("İlk ekonomik açıklama dönemleri / tarihsel teşhis",research.get("macro_history",{}));st.write("Teknik ve temel faktör birleşimleri / ileri ölçüm",research.get("factor_research",{}));arc,_=snapshot("archive_latest.json");st.write("Derin arşiv araştırması",arc)
     st.caption("Ölçülmüş aday, kazanan değildir. Eksik veri sıfır getiri sayılmaz. Geçmiş tekrar kullanılmış olabilir.")
 with tab7:
     st.header("Sistem sağlığı")

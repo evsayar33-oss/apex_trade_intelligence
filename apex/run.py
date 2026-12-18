@@ -80,8 +80,10 @@ def execute(root,mode,cells,limit,now=None):
             except (Unavailable,ValueError,TypeError,KeyError,IndexError) as e:
                 outcomes.append({"asset":asset,"frame":frame,"status":"UNAVAILABLE","error":str(e)})
         if "all_cells_before" in locals():state["cursor"]=all_cells_before
+        from .macro_history import cycle as macro_cycle
+        macro_history=macro_cycle(root,Budget(max_requests=24,seconds=75),now)
         atomic(root/"research.json",{"version":VERSION,"observed_at":now.isoformat(),"outcomes":outcomes,"cells":state["cells"],
-              "paper_summary":state["paper_summary"],"factor_research":evaluate(root),"requests_left":budget.left})
+              "paper_summary":state["paper_summary"],"factor_research":evaluate(root),"macro_history":macro_history,"requests_left":budget.left})
         # Store missing-data outcomes too; they never count as completed trials.
         append_receipt(root,"research_health",{"observed_at":now.isoformat(),"outcomes":outcomes})
     capacity(root)
