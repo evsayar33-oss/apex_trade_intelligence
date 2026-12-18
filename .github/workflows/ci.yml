@@ -1,0 +1,27 @@
+name: APEX CI
+on:
+  push:
+    branches-ignore: [state]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt
+      - run: python -m compileall -q apex scripts app.py
+      - run: python -m unittest discover -s tests -v
+      - name: Streamlit render smoke
+        run: |
+          python - <<'PY'
+          from streamlit.testing.v1 import AppTest
+          at=AppTest.from_file("app.py",default_timeout=45)
+          at.run()
+          assert not at.exception, at.exception
+          PY
