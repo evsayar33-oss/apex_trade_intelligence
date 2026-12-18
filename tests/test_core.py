@@ -249,3 +249,22 @@ class Added(unittest.TestCase):
         o.bars=o.bars.iloc[:-1]
         self.assertEqual(compare(a,o,b.index[-2],t)["status"],"INCOMPLETE_OVERLAP")
         self.assertEqual(compare(a,a,t,t)["status"],"IDENTITY_MISMATCH")
+
+    def test_schedule_catchup_due_and_partial_retry(self):
+        from apex.operations import due,record
+        from apex.state import atomic,read
+        t=pd.Timestamp("2026-12-18T21:00:00Z")
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)
+            atomic(root/"research.json",{"outcomes":[{"status":"UNAVAILABLE"}]})
+            row=record(root,"research",t)
+            self.assertEqual(row["status"],"PARTIAL")
+            book=read(root/"operations.json",{})
+            self.assertFalse(due(book,"research",t+pd.Timedelta(minutes=59)))
+            self.assertTrue(due(book,"research",t+pd.Timedelta(hours=1)))
+            self.assertTrue(due(book,"market",t))
+            atomic(root/"research.json",{"outcomes":[{"status":"MEASURED"}]})
+            record(root,"research",t)
+            book=read(root/"operations.json",{})
+            self.assertFalse(due(book,"research",t+pd.Timedelta(hours=2)))
+            self.assertTrue(due(book,"research",t+pd.Timedelta(hours=4)))

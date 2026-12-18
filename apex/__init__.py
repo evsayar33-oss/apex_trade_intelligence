@@ -1,2 +1,2 @@
 """APEX: research and manual decision support. Never sends broker orders."""
-VERSION = "1.6.0"
+VERSION = "1.6.1"

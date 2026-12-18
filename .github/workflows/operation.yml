@@ -53,5 +53,9 @@ jobs:
           mode="${REQUEST_MODE:-market}"
           if [[ "$SCHEDULE" == '13 */4 * * *' ]]; then mode=research; fi
           if [[ "$SCHEDULE" == '47 2,14 * * *' ]]; then mode=archive; fi
-          bash scripts/state_branch.sh "$mode"
-          if [[ "${GITHUB_EVENT_NAME}" == push ]]; then bash scripts/state_branch_bootstrap.sh; fi
+          if [[ "${GITHUB_EVENT_NAME}" == schedule ]]; then
+            bash scripts/scheduled_cycle.sh "$mode"
+          else
+            bash scripts/state_branch.sh "$mode"
+            if [[ "${GITHUB_EVENT_NAME}" == push ]]; then bash scripts/state_branch_bootstrap.sh; fi
+          fi

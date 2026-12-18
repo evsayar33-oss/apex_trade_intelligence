@@ -22,6 +22,7 @@ case "$mode" in
   archive) python -m apex.backfill --state "$dir" ;;
   *) exit 2 ;;
 esac
+python -m apex.operations --action record --state "$dir" --mode "$mode"
 python scripts/compact.py --state "$dir"
 python scripts/verify_state.py "$dir"
 remote="$(git remote get-url origin)"
