@@ -44,3 +44,6 @@ ALFRED output_type=4 ilk açıklama kayıtları ile BTC/ETH günlük native fiya
 - Araştırma anlık verisi tekil varlık/zaman dilimi kapsamını açıkça raporlar. Bu sayı veri yeterliliği veya ACCEPT değildir.
 - İlk gözlenen kripto planı ve kapanışı için aynı kotasyon para birimli ayrı OKX borsa mumu OHLC karşılaştırılır. Tam örtüşme ve %1 teşhis toleransı şartı; tolerans farklı borsalar arasındaki olağan farkı araştırmak için seçilmiştir, gerçekleşen emir kanıtı değildir. Eksik/uyumsuz gözlem doğrulanmış sayılmaz. 90 gün ve 30 doğrulanmış kapanış + pozitif net sonuç yalnız bağımsız inceleme isteği oluşturur; otomatik onay yok.
 - Ücretsiz ETH MVRV ve borsa-lisanslı geleneksel piyasa tape erişimi henüz doğrulanmadı; sahte veri üretilmez.
+
+### V1.6.1 — Zamanlayıcı telafi ve üretim kanıtı
+Her iş modu için ayrı gözlem zamanı, gerçek tetikleyici, çalışma kimliği, veri gözlem sonucu ve kanıt makbuzu tutulur. Başarılı workflow fakat eksik veri ayrı PARTIAL olarak kalır. Gerçek cron tetiklemesi geldiğinde önce ana görev, ardından geciken diğer görevler ayrı doğrulanmış state yazımlarıyla telafi edilir. Başarısız veri araştırması daha kısa aralıkta yeniden denenir. GitHub hiç tetikleme yapmazsa bu mekanizma kendi başına runner başlatamaz.
