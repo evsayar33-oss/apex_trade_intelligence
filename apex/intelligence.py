@@ -3,7 +3,7 @@ from datetime import datetime,timezone
 from email.utils import parsedate_to_datetime
 from urllib.parse import urlencode
 from xml.etree import ElementTree as ET
-import csv,io,os,json
+import csv,io,os,json,zipfile
 import pandas as pd
 from .data import Unavailable,now_utc,observed_taker_flow
 from .events import calendar,positioning,chain
@@ -21,21 +21,62 @@ ASSET_TAGS={"BTC":["bitcoin","crypto","stablecoin"],"ETH":["ethereum","ether","c
             "SPX":["employment","inflation","federal reserve","earnings","tariff"],
             "BRENT":["oil","petroleum","crude","opec","refinery"],
             "XAU":["gold","real yield","central bank"],"XAG":["silver","solar","industrial"]}
+def _fred_csv(raw):
+    """Recognize encodings/containers explicitly, bound decompression and validate the schema."""
+    import gzip,zipfile
+    max_bytes=8*1024*1024
+    if raw.startswith(b"\x1f\x8b"):
+        with gzip.GzipFile(fileobj=io.BytesIO(raw)) as z:raw=z.read(max_bytes+1)
+    elif raw.startswith(b"PK\x03\x04"):
+        with zipfile.ZipFile(io.BytesIO(raw)) as z:
+            csvs=[x for x in z.infolist() if x.filename.lower().endswith(".csv")]
+            if len(csvs)!=1 or csvs[0].file_size>max_bytes:raise Unavailable("FRED archive schema")
+            with z.open(csvs[0]) as zf:raw=zf.read(max_bytes+1)
+    if len(raw)>max_bytes:raise Unavailable("FRED payload limit")
+    data=pd.read_csv(io.BytesIO(raw),encoding="utf-8-sig")
+    if len(data.columns)<2 or str(data.columns[0]).lower() not in ("date","observation_date"):
+        raise Unavailable("FRED CSV schema")
+    return data
+
 def fred_context(budget,now):
-    url="https://fred.stlouisfed.org/graph/fredgraph.csv?"+urlencode({"id":",".join(SERIES)})
-    raw=budget.read(url).decode("utf-8-sig");data=pd.read_csv(io.StringIO(raw))
-    dates=pd.to_datetime(data.iloc[:,0],errors="coerce")
-    out={}
-    for s,label in SERIES.items():
-        if s not in data:continue
-        x=pd.to_numeric(data[s],errors="coerce")
-        valid=x.notna()&dates.notna()&(dates.dt.date<now.date())
-        z=x[valid];d=dates[valid]
-        if len(z):
-            out[s]={"label":label,"value":float(z.iloc[-1]),"period":str(d.iloc[-1].date()),
-                    "change_5_observations":float(z.iloc[-1]-z.iloc[-6]) if len(z)>5 else None,
-                    "observed_at":now.isoformat(),"source":url,"basis":"CURRENT_VINTAGE_NOT_HISTORICAL_RELEASE"}
-    if not out:raise Unavailable("no usable FRED observations")
+    base="https://fred.stlouisfed.org/graph/fredgraph.csv?"
+    start=str((now-pd.Timedelta(days=730)).date())
+    out={};errors={}
+    def attempt(series):
+        url=base+urlencode({"id":",".join(series),"cosd":start,"coed":str(now.date())})
+        data=_fred_csv(budget.read(url))
+        dates=pd.to_datetime(data.iloc[:,0],errors="coerce")
+        for s in series:
+            if s not in data:continue
+            x=pd.to_numeric(data[s],errors="coerce")
+            valid=x.notna()&dates.notna()&(dates.dt.date<now.date())
+            df=pd.DataFrame({"value":x[valid],"period":dates[valid]}).drop_duplicates("period").sort_values("period")
+            if len(df):
+                z=df.value;d=df.period
+                out[s]={"label":SERIES[s],"value":float(z.iloc[-1]),"period":str(d.iloc[-1].date()),
+                        "change_5_observations":float(z.iloc[-1]-z.iloc[-6]) if len(z)>5 else None,
+                        "first_seen_at":now_utc().isoformat(),"source":url,"basis":"CURRENT_VINTAGE_NOT_HISTORICAL_RELEASE"}
+    try:attempt(list(SERIES))
+    except (Unavailable,ValueError,KeyError,TypeError,OSError,EOFError,zipfile.BadZipFile) as e:errors["batch"]=str(e)
+    # Independent requests isolate malformed batch responses; provider cooldown is honored.
+    for s in SERIES:
+        if s in out:continue
+        try:attempt([s])
+        except (Unavailable,ValueError,KeyError,TypeError,OSError,EOFError,zipfile.BadZipFile) as e:errors[s]=str(e)
+    return out,errors
+
+def treasury_context(budget,now):
+    root="https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rates.csv/"+str(now.year)+"/all"
+    url=root+"?"+urlencode({"type":"daily_treasury_yield_curve","field_tdr_date_value":now.year,"_format":"csv"})
+    raw=budget.read(url);data=pd.read_csv(io.BytesIO(raw),encoding="utf-8-sig")
+    if "Date" not in data or "2 Yr" not in data or "10 Yr" not in data:raise Unavailable("Treasury curve schema")
+    dates=pd.to_datetime(data["Date"],errors="coerce");valid=dates.notna()&(dates.dt.date<now.date())
+    rows=pd.DataFrame({"date":dates[valid],"2y":pd.to_numeric(data["2 Yr"],errors="coerce")[valid],"10y":pd.to_numeric(data["10 Yr"],errors="coerce")[valid]}).dropna().sort_values("date")
+    if rows.empty:raise Unavailable("Treasury empty curve")
+    last=rows.iloc[-1];out={}
+    for col,name,label in (("2y","UST_2Y","Treasury 2-year nominal yield"),("10y","UST_10Y","Treasury 10-year nominal yield")):
+        out[name]={"label":label,"value":float(last[col]),"period":str(last["date"].date()),"change_5_observations":float(last[col]-rows[col].iloc[-6]) if len(rows)>5 else None,
+                   "first_seen_at":now_utc().isoformat(),"source":url,"basis":"OFFICIAL_TREASURY_CURRENT_VINTAGE"}
     return out
 
 def rss_context(budget,now):
@@ -78,8 +119,10 @@ def collect(budget,now):
             "consensus":{"status":"UNVERIFIED","reason":"No release-time-matched archived consensus; no synthetic surprise"},
             "calendar":{"status":"UNVERIFIED","reason":"Exact forthcoming release clocks not yet reconciled; block event-sensitive plans"},
             "flow":{"status":"UNAVAILABLE","reason":"No confirmed full multi-venue order tape or ETF flow at this observation"}}
-    try:result["macro"]=fred_context(budget,now)
-    except (Unavailable,ValueError,KeyError,TypeError) as e:result["errors"]["macro"]=str(e)
+    result["macro"],macro_errors=fred_context(budget,now)
+    if macro_errors:result["errors"]["macro"]=macro_errors
+    try:result["macro"].update(treasury_context(budget,now))
+    except (Unavailable,ValueError,KeyError,TypeError,OSError) as e:result["errors"]["treasury"]=str(e)
     result["news"],err=rss_context(budget,now);result["errors"].update(err)
     result["derivatives"]=derivatives_context(budget,now)
     result["calendar"]=calendar(budget,now)

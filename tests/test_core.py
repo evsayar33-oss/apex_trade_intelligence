@@ -74,3 +74,15 @@ class Added(unittest.TestCase):
         from apex.events import parse_bls
         doc='Consumer Price Index<tr class="release-list-even-row"><td>November 2026</td><td>Dec 10, 2026</td><td>08:30 AM</td></tr>'
         self.assertEqual(str(parse_bls(doc,"Consumer Price Index")["November 2026"]),"2026-12-10 13:30:00+00:00")
+    def test_fred_container_and_series_fallback(self):
+        import gzip
+        from apex.intelligence import _fred_csv,fred_context
+        raw=b"observation_date,DGS2\n2026-12-10,4.0\n2026-12-11,4.2\n"
+        self.assertEqual(list(_fred_csv(gzip.compress(raw)).columns),["observation_date","DGS2"])
+        class Stub:
+            def read(self,url):
+                if "id=DGS2&" in url:return raw
+                return b"not a CSV"
+        result,errors=fred_context(Stub(),pd.Timestamp("2026-12-18",tz="UTC"))
+        self.assertEqual(result["DGS2"]["value"],4.2)
+        self.assertIn("batch",errors)
