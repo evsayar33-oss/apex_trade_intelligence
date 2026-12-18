@@ -1,0 +1,64 @@
+"""Prospective factor/price association. Capture only facts observed before target; no backfill."""
+from itertools import combinations
+from collections import defaultdict
+import math
+import numpy as np
+import pandas as pd
+from .state import verified_receipts,append_receipt
+from .vendor.drivers import validated_association
+
+def score_context(intel,asset):
+    macro=intel.get("macro",{});out={}
+    for s in ("DGS2","DFII10","DTWEXBGS","VIXCLS","BAMLH0A0HYM2","NFCI","DCOILBRENTEU"):
+        v=macro.get(s,{}).get("change_5_observations")
+        if isinstance(v,(float,int)) and math.isfinite(v):out[s]=v
+    foot=intel.get("derivatives",{}).get(asset,{}).get("values",{}).get("funding",{}).get("value")
+    if isinstance(foot,(float,int)) and math.isfinite(foot):out["funding"]=foot
+    flow=intel.get("flow",{}).get("assets",{}).get(asset,{}).get("quote_imbalance")
+    if isinstance(flow,(float,int)) and math.isfinite(flow):out["flow"]=flow
+    mvrv=intel.get("chain",{}).get(asset,{}).get("mvrv")
+    if isinstance(mvrv,(float,int)) and math.isfinite(mvrv):out["mvrv"]=mvrv
+    return out
+
+def evaluate(root):
+    # Market receipts carry first-seen factors in the same immutable observation.
+    records=defaultdict(list)
+    for row in verified_receipts(root,"market"):
+        for asset in row["assets"]:
+            if "data" not in asset:continue
+            d=asset["data"];p=asset.get("context",{}).get("reference_price")
+            if p is None:continue
+            key=f"{asset['asset']}|{d['instrument']}|{d['provider']}"
+            records[key].append((pd.Timestamp(d["observed_at"]),pd.Timestamp(d["last_closed"]),float(p),asset.get("factors",{})))
+    output={}
+    for key,rows in records.items():
+        # One observation per closed reference bar, using actual earliest capture.
+        rows=sorted(rows,key=lambda x:x[0]);seen=set();ordered=[]
+        for x in rows:
+            if x[1] not in seen:seen.add(x[1]);ordered.append(x)
+        rows=ordered[-500:]
+        targets=[]
+        for x,y in zip(rows,rows[1:]):
+            if y[1]-x[1]!=pd.Timedelta(hours=1) or x[0]>=y[1]:continue
+            targets.append((x[3],math.log(y[2]/x[2])))
+        if len(targets)<60:
+            output[key]={"status":"INSUFFICIENT_PROSPECTIVE_PAIRS","pairs":len(targets)}
+            continue
+        common=sorted(set.intersection(*(set(f) for f,_ in targets))) if targets else []
+        report=[]
+        for width in (1,2,3):
+            for feature_set in combinations(common,width):
+                data=np.array([[f[k] for k in feature_set]+[r] for f,r in targets])
+                n=len(data);start=n//2;loss=[];base=[]
+                # Expanding training, strictly before predicted outcome. Ridge prevents singular fit.
+                for i in range(start,n):
+                    X=data[:i,:-1];y=data[:i,-1];mu=X.mean(0);sd=X.std(0);sd=np.where(sd>0,sd,1)
+                    Z=(X-mu)/sd;xx=(data[i,:-1]-mu)/sd
+                    coef=np.linalg.solve(Z.T@Z+.1*np.eye(width),Z.T@(y-y.mean()))
+                    pred=float(y.mean()+xx@coef)
+                    loss.append(abs(data[i,-1]-pred));base.append(abs(data[i,-1]-y.mean()))
+                report.append({"features":feature_set,"mae":float(np.mean(loss)),"baseline_mae":float(np.mean(base)),"test_pairs":len(loss)})
+                if len(report)>=64:break
+            if len(report)>=64:break
+        output[key]={"status":"DESCRIPTIVE_WALK_FORWARD_ONLY","pairs":len(targets),"trials":len(report),"results":report}
+    return output

@@ -3,6 +3,11 @@
 # is replaced. Every research receipt is inside the new snapshot or verified cold archive.
 set -euo pipefail
 mode="${1:?mode}"
+# GitHub metadata is an approximate repository-size measurement in KiB.
+# Do not delete evidence or silently exceed the operational guard.
+repo_kib="$(gh api "repos/$GITHUB_REPOSITORY" --jq .size)"
+if [[ ! "$repo_kib" =~ ^[0-9]+$ ]]; then echo "Unverified repository size"; exit 1; fi
+if (( repo_kib >= 786432 )); then echo "Repository exceeds 768 MiB guard; archive/GC review required"; exit 1; fi
 dir="$RUNNER_TEMP/apex-state"
 mkdir -p "$dir"
 old="$(git ls-remote origin refs/heads/state | cut -f1)"

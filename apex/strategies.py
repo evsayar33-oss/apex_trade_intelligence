@@ -17,7 +17,7 @@ def rule_for(family,rng,frame,base):
     if family in ib.FAMILIES:return ib.choose(family,rng,default=base,frame=frame)
     return {"name":family,"n":20 if base else rng.choice([5,10,14,20,30,50,100,200]),"threshold":1.0 if base else rng.choice([.5,1.,1.5,2.])}
 
-def catalogue(cell,cursor,count,frame):
+def catalogue(cell,cursor,count,frame,parents=()):
     """First pass covers every family; later batches include reversals, syntheses, regimes and exit styles."""
     for i in range(cursor,cursor+count):
         rng=random.Random(digest({"version":"catalogue-v1","cell":cell,"index":i}))
@@ -35,6 +35,18 @@ def catalogue(cell,cursor,count,frame):
            "max_hold":12 if base else rng.choice([3,6,12,24,48]),
            "entry_offset":.25}
         if p["confluence"]=="dual":p["second"]=rule_for(rng.choice(FAMILIES),rng,frame,False)
+        # A quarter of later exploration mutates development-only survivors, without
+        # reading reused diagnostic holdouts. Remaining trials explore the full catalogue.
+        if not base and parents and i%4==0:
+            parent=parents[rng.randrange(len(parents))]
+            p={k:v for k,v in parent.items() if k!="id"}
+            k=rng.choice(["stop","target","exit","entry","max_hold","regime","side","reverse"])
+            values={"stop":[.75,1,1.5,2,2.5,3],"target":[1.,1.5,2.,3.,4.,6.,None],
+                    "exit":["bracket","breakeven","trailing","time","no_progress","signal_exit"],
+                    "entry":["market","limit","breakout"],"max_hold":[3,6,12,24,48],
+                    "regime":["any","trend","range","stress","calm"],
+                    "side":["both","long","short"],"reverse":[True,False]}
+            p[k]=rng.choice([x for x in values[k] if x!=p.get(k)])
         p["id"]=digest(p)[:24]
         yield p
 

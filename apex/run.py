@@ -6,7 +6,11 @@ from .data import Budget,fetch,now_utc,Unavailable
 from .research import run_batch,candidate_plan
 from .intelligence import collect
 from .risk import market_context,gate
+from .notify import assess,send
 from .paper import paper_cycle
+from .forward import track
+from .portfolio import cross_market
+from .factor_research import score_context,evaluate
 from .state import read,atomic,append_receipt,verified_receipts,initial,capacity,size
 from . import VERSION
 
@@ -23,22 +27,25 @@ def execute(root,mode,cells,limit,now=None):
         intel=collect(budget,now)
         append_receipt(root,"context",intel)
         atomic(root/"intelligence.json",intel)
-        overview=[]
+        overview=[];observations=[]
         for asset in ASSETS:
             try:
                 obs=fetch(asset,"1h",budget,now)
-                ctx=market_context(obs);key=f"{asset}|{obs.instrument}|{obs.provider}|1h"
+                observations.append(obs);ctx=market_context(obs);key=f"{asset}|{obs.instrument}|{obs.provider}|1h"
                 cell=state["cells"].get(key,{});champ=cell.get("champion")
                 plan=candidate_plan(obs,champ["spec"]) if champ else None
                 paper=paper_cycle(root,state,obs,key,champ)
+                observed=track(root,state,obs,key,state["locks"].get(key),plan)
                 decision=gate(obs,ctx,intel,paper,plan)
-                row={"asset":asset,"data":obs.metadata(),"context":ctx,"plan":plan,"paper":paper,"decision":decision,
+                row={"asset":asset,"data":obs.metadata(),"context":ctx,"plan":plan,"paper":paper,"decision":decision,"observed_forward":observed,"factors":score_context(intel,asset),
                      "chart":[{"time":t.isoformat(),**{k:float(v) for k,v in x.items()}} for t,x in obs.bars.tail(120).iterrows()]}
             except (Unavailable,ValueError,KeyError,TypeError,IndexError) as e:
                 row={"asset":asset,"decision":{"status":"DATA_UNAVAILABLE","blockers":[str(e)],"broker_order_permission":False}}
             overview.append(row)
-        health={"available":sum("data" in r for r in overview),"expected":len(ASSETS),"requests_left":budget.left,"state_bytes":size(root)}
-        status={"version":VERSION,"observed_at":now.isoformat(),"mode":"RESEARCH_ONLY","health":health,"assets":overview,"intelligence":intel,
+        health={"available":sum("data" in r for r in overview),"expected":len(ASSETS),"missing":[r["asset"] for r in overview if "data" not in r],"requests_left":budget.left,"state_bytes":size(root)}
+        alert=assess(state,health,now)
+        if alert and send(alert["message"]):state["alert_health"]["sent_for"]=alert["fingerprint"]
+        status={"version":VERSION,"observed_at":now.isoformat(),"mode":"RESEARCH_ONLY","health":health,"assets":overview,"intelligence":intel,"cross_market":cross_market(observations),
                 "research":{"cells":state["cells"],"paper_summary":state["paper_summary"]}}
         append_receipt(root,"market",{"observed_at":now.isoformat(),"assets":[{k:v for k,v in x.items() if k!="chart"} for x in overview],"health":health})
         atomic(root/"latest.json",status)
@@ -51,9 +58,10 @@ def execute(root,mode,cells,limit,now=None):
                 obs=fetch(asset,frame,budget,now,research=True)
                 key=f"{asset}|{obs.instrument}|{obs.provider}|{frame}"
                 cell=state["cells"].get(key,{"cursor":0,"trials":0,"measured":0})
-                result=run_batch(obs,cell["cursor"],seen.get(key,set()),cell["trials"],limit)
+                result=run_batch(obs,cell["cursor"],seen.get(key,set()),cell["trials"],limit,cell.get("development_seeds",[]))
                 receipt=append_receipt(root,"research",{"cell":key,"at":now.isoformat(),"data":obs.metadata(),"result":result})
                 cell["cursor"]=result["cursor"];cell["trials"]+=result.get("attempted",0);cell["measured"]+=sum(x["status"]=="MEASURED" for x in result["results"])
+                if result.get("development_seeds"):cell["development_seeds"]=result["development_seeds"]
                 cell["last_receipt"]=receipt;cell["status"]=result["status"];cell["data"]=obs.metadata()
                 # Preserve earlier challenger/lock, do not overwrite with failed or different data.
                 if result.get("champion") and key not in state["locks"]:cell["champion"]=result["champion"]
@@ -64,7 +72,7 @@ def execute(root,mode,cells,limit,now=None):
             except (Unavailable,ValueError,TypeError,KeyError,IndexError) as e:
                 outcomes.append({"asset":asset,"frame":frame,"status":"UNAVAILABLE","error":str(e)})
         atomic(root/"research.json",{"version":VERSION,"observed_at":now.isoformat(),"outcomes":outcomes,"cells":state["cells"],
-              "paper_summary":state["paper_summary"],"requests_left":budget.left})
+              "paper_summary":state["paper_summary"],"factor_research":evaluate(root),"requests_left":budget.left})
         # Store missing-data outcomes too; they never count as completed trials.
         append_receipt(root,"research_health",{"observed_at":now.isoformat(),"outcomes":outcomes})
     capacity(root)

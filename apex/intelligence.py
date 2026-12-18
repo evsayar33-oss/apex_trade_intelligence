@@ -5,7 +5,8 @@ from urllib.parse import urlencode
 from xml.etree import ElementTree as ET
 import csv,io,os,json
 import pandas as pd
-from .data import Unavailable
+from .data import Unavailable,now_utc,observed_taker_flow
+from .events import calendar,positioning,chain
 from .strategies import digest
 
 SERIES={"DGS2":"2y US yield","DFII10":"10y real yield","DTWEXBGS":"broad dollar",
@@ -51,7 +52,7 @@ def rss_context(budget,now):
                 if published.tzinfo is None or published>now:continue
                 tags=[a for a,words in ASSET_TAGS.items() if any(w in title.lower() for w in words)]
                 items.append({"id":digest([name,link]),"title":title[:220],"source":link,"publisher":name,
-                              "published_at":published.isoformat(),"first_seen_at":now.isoformat(),
+                              "published_at":published.isoformat(),"first_seen_at":now_utc().isoformat(),
                               "assets":tags or ["ALL"],"direction":"UNRESOLVED","expectation":"UNAVAILABLE",
                               "basis":"OFFICIAL_HEADLINE_CONTEXT_ONLY"})
         except (Unavailable,ValueError,TypeError,ET.ParseError) as e:errors[name]=str(e)
@@ -81,4 +82,12 @@ def collect(budget,now):
     except (Unavailable,ValueError,KeyError,TypeError) as e:result["errors"]["macro"]=str(e)
     result["news"],err=rss_context(budget,now);result["errors"].update(err)
     result["derivatives"]=derivatives_context(budget,now)
+    result["calendar"]=calendar(budget,now)
+    result["positioning"]=positioning(budget,now)
+    result["chain"]=chain(budget,now)
+    result["flow"]={"status":"PARTIAL","assets":{}}
+    for asset in ("BTC","ETH"):
+        try:result["flow"]["assets"][asset]=observed_taker_flow(asset,"1h",budget,now)
+        except (Unavailable,TypeError,ValueError,KeyError,IndexError) as e:result["flow"]["assets"][asset]={"status":"UNAVAILABLE","reason":str(e)}
+    result["observed_at"]=now_utc().isoformat()
     return result

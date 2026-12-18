@@ -60,14 +60,14 @@ def simulate(bars,signal,atr,p,cost_bps,start=0,end=None):
             # Open-gap checking applies only to positions already open.
             if not entered and s*(op[j]-stop)<=0:x=op[j];reason="gap_stop"
             elif not entered and target is not None and s*(op[j]-target)>=0:x=op[j];reason="gap_target"
+            elif not entered and p["exit"]=="signal_exit" and sig[j-1]==-s:x=op[j];reason="opposite_prior_signal"
+            elif not entered and p["exit"]=="no_progress" and j-pos["i"]>=3 and s*(cl[j-1]-e)<=0:x=op[j];reason="no_progress_prior_close"
             elif (lo[j]<=stop if s==1 else hi[j]>=stop):x=stop;reason="stop"
             elif target is not None and (hi[j]>=target if s==1 else lo[j]<=target):
                 # A limit or breakout could touch target before entry; do not assume target first.
                 if not entered or p["entry"]=="market":x=target;reason="target"
             age=j-pos["i"]+1
             if x is None and (age>=p["max_hold"] or j==end-1):x=cl[j];reason="time"
-            if x is None and p["exit"]=="no_progress" and age>=3 and s*(cl[j]-e)<=0:x=cl[j];reason="no_progress"
-            if x is None and p["exit"]=="signal_exit" and j>pos["i"] and sig[j-1]==-s:x=op[j];reason="opposite_prior_signal"
             if x is not None:
                 gross=s*(x-e)/e;net=gross-fee*(1+x/e)
                 equity=max(0.,pos["base"]*(1+net))

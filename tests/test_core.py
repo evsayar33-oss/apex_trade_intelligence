@@ -55,3 +55,22 @@ class Tests(unittest.TestCase):
         self.assertEqual(position_size(10000,1,100,95,1,0),20)
         with self.assertRaises(ValueError):position_size(10000,1,100,100,1,0)
 if __name__=="__main__":unittest.main()
+
+class Added(unittest.TestCase):
+    def test_sparse_traditional_not_measured(self):
+        from apex.data import coverage
+        b=bars(20).copy();b.index=pd.date_range("2000-01-01",periods=20,freq="180D",tz="UTC")
+        o=Observation("NQ","NQ=F","yahoo","continuous_futures_proxy","1d",b,now_utc(),"proxy","test")
+        self.assertLess(coverage(o),.2)
+        self.assertEqual(run_batch(o,0,set(),0)["status"],"INSUFFICIENT_HISTORY")
+    def test_noop_notification(self):
+        from apex.notify import assess
+        state={};now=now_utc()
+        self.assertIsNone(assess(state,{"missing":["BTC","ETH"]},now))
+        self.assertIsNotNone(assess(state,{"missing":["BTC","ETH"]},now))
+        self.assertIsNone(assess(state,{"missing":["BTC","ETH"]},now))
+        self.assertIsNone(assess(state,{"missing":[]},now))
+    def test_official_calendar(self):
+        from apex.events import parse_bls
+        doc='Consumer Price Index<tr class="release-list-even-row"><td>November 2026</td><td>Dec 10, 2026</td><td>08:30 AM</td></tr>'
+        self.assertEqual(str(parse_bls(doc,"Consumer Price Index")["November 2026"]),"2026-12-10 13:30:00+00:00")

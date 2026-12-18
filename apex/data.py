@@ -7,7 +7,7 @@ from urllib.error import HTTPError, URLError
 import json, io, zipfile, time
 import numpy as np
 import pandas as pd
-from .config import ASSETS, FRAMES, MAX_HTTP_REQUESTS, MAX_RESPONSE_BYTES, MAX_BARS
+from .config import ASSETS, FRAMES, MAX_HTTP_REQUESTS, MAX_RESPONSE_BYTES, MAX_BARS, MIN_BARS
 
 OHLCV=["open","high","low","close","volume"]
 class Unavailable(RuntimeError): pass
@@ -55,7 +55,7 @@ class Observation:
         return {"asset":self.asset,"instrument":self.instrument,"provider":self.provider,
                 "kind":self.kind,"frame":self.frame,"from":self.bars.index[0].isoformat(),
                 "last_closed":self.last.isoformat(),"observed_at":self.observed_at.isoformat(),
-                "age_seconds":round(self.age),"bars":len(self.bars),"volume_type":self.volume_type,
+                "age_seconds":round(self.age),"bars":len(self.bars),"approx_coverage":round(coverage(self),4),"volume_type":self.volume_type,
                 "source":self.source,"fresh_native":self.live_eligible,"errors":list(self.errors)}
 
 def now_utc(): return pd.Timestamp(datetime.now(timezone.utc))
@@ -148,12 +148,19 @@ def resample(bars,target,parts):
 
 def fetch(asset,frame,budget,now=None,research=False):
     now=now if now is not None else now_utc();errors=[]
-    providers=[binance,coinbase,yahoo] if asset in ("BTC","ETH") else [yahoo]
+    providers=[binance,bybit,okx,coinbase,yahoo] if asset in ("BTC","ETH") else [yahoo,yahoo_long_reference] if research else [yahoo]
+    best=None
     for fn in providers:
         try:
-            obs=fn(asset,frame,budget,now,pages=(4 if research and frame=="1d" else 2 if research else 1)) if fn is binance else fn(asset,frame,budget,now)
+            obs=fn(asset,frame,budget,now,pages=(4 if research and frame=="1d" else 2 if research else 1)) if fn is binance else fn(asset,frame,budget,now,pages=4) if fn is coinbase and research else fn(asset,frame,budget,now)
+            obs.observed_at=max(now,now_utc())
+            if research and (len(obs.bars)<MIN_BARS or coverage(obs)<.65):
+                errors.append(f"{fn.__name__}: insufficient or sparse history")
+                if best is None or coverage(obs)*len(obs.bars)>coverage(best)*len(best.bars):best=obs
+                continue
             obs.errors=tuple(errors);return obs
         except (Unavailable,ValueError,TypeError,KeyError,IndexError) as e: errors.append(f"{fn.__name__}: {e}")
+    if best is not None:best.errors=tuple(errors);return best
     raise Unavailable("; ".join(errors))
 
 def binance_archive(asset,frame,month,budget,now):
@@ -168,3 +175,68 @@ def binance_archive(asset,frame,month,budget,now):
         df=pd.read_csv(z.open(z.infolist()[0]),header=None)
     if not str(df.iloc[0,0]).isdigit():df=df.iloc[1:]
     return parse_binance(df.values.tolist(),FRAMES[frame],now)
+
+def bybit(asset,frame,budget,now,pages=2):
+    intervals={"5m":"5","15m":"15","30m":"30","1h":"60","4h":"240","1d":"D","1w":"W"}
+    pair=ASSETS[asset].native;url="https://api.bybit.com/v5/market/kline"
+    end=int(now.timestamp()*1000);groups=[]
+    for _ in range(pages):
+        obj=budget.json(url+"?"+urlencode({"category":"spot","symbol":pair,"interval":intervals[frame],"limit":1000,"end":end}))
+        if obj.get("retCode")!=0 or obj["result"].get("symbol")!=pair:raise Unavailable("Bybit identity/response")
+        rows=obj["result"]["list"]
+        if not rows:raise Unavailable("Bybit empty candles")
+        groups+=rows;end=min(int(r[0]) for r in rows)-1
+    unique={int(r[0]):r for r in groups};rows=[unique[k] for k in sorted(unique)]
+    b=parse_binance(rows,FRAMES[frame],now)
+    return Observation(asset,pair,"bybit","crypto_spot_reference",frame,b,now,"native_base_volume",url)
+
+def okx(asset,frame,budget,now,pages=4):
+    iv={"5m":"5m","15m":"15m","30m":"30m","1h":"1H","4h":"4H","1d":"1Dutc","1w":"1Wutc"}
+    pair=asset+"-USDT";url="https://www.okx.com/api/v5/market/history-candles"
+    after=int(now.timestamp()*1000);groups=[]
+    for _ in range(pages):
+        obj=budget.json(url+"?"+urlencode({"instId":pair,"bar":iv[frame],"limit":300,"after":after}))
+        if obj.get("code")!="0" or not obj.get("data"):raise Unavailable("OKX empty or error")
+        rows=obj["data"];groups.extend(r for r in rows if r[8]=="1");after=min(int(r[0]) for r in rows)
+    unique={int(r[0]):r for r in groups};rows=[unique[k] for k in sorted(unique)]
+    b=parse_binance(rows,FRAMES[frame],now)
+    return Observation(asset,pair,"okx","crypto_spot_reference",frame,b,now,"native_base_volume",url)
+
+def observed_taker_flow(asset,frame,budget,now):
+    if asset not in ("BTC","ETH"):raise Unavailable("no verified traditional tape")
+    seconds=FRAMES[frame];url="https://data-api.binance.vision/api/v3/klines?"+urlencode({"symbol":ASSETS[asset].native,"interval":frame,"limit":5})
+    raw=budget.json(url)
+    rows=[r for r in raw if int(r[6])<int(now.timestamp()*1000)]
+    if not rows:raise Unavailable("no closed native flow")
+    r=rows[-1];total=float(r[7]);buy=float(r[10])
+    if not np.isfinite(total) or not np.isfinite(buy) or total<=0 or not 0<=buy<=total:raise Unavailable("invalid quote volumes")
+    end=pd.to_datetime(int(r[0]),unit="ms",utc=True)+pd.Timedelta(seconds=seconds)
+    if (now-end).total_seconds()>2*seconds:raise Unavailable("stale flow")
+    return {"instrument":ASSETS[asset].native,"source":url,"last_closed":end.isoformat(),
+            "quote_imbalance":(2*buy-total)/total,"basis":"EXCHANGE_KLINE_AGGREGATE_NOT_FULL_TAPE"}
+
+def coverage(obs):
+    """Reject severely sparse provider history. Closed sessions are not treated as missing by strict 24/7 rule."""
+    b=obs.bars;n=len(b);span=(b.index[-1]-b.index[0]).total_seconds()
+    if n<2 or span<=0:return 0.
+    if obs.asset in ("BTC","ETH"):
+        expected=span/FRAMES[obs.frame]+1
+    else:
+        days=max(1,int(np.busday_count(b.index[0].date(),b.index[-1].date()))+1)
+        if obs.frame=="1d":expected=days
+        elif obs.frame=="1w":expected=max(1,days/5)
+        else:expected=max(1,days*18*3600/FRAMES[obs.frame])
+    return min(1.,n/expected)
+
+def yahoo_long_reference(asset,frame,budget,now):
+    if frame not in ("1d","1w"):raise Unavailable("long reference only daily/weekly")
+    ticker={"NQ":"^NDX","SPX":"^GSPC","BRENT":"BNO","XAU":"GLD","XAG":"SLV"}.get(asset)
+    if not ticker:raise Unavailable("no reference")
+    # Index or ETF reference, not the requested future/spot. Never merged with another identity.
+    interval="1wk" if frame=="1w" else "1d"
+    url="https://query2.finance.yahoo.com/v8/finance/chart/"+quote(ticker,safe="")+"?"+urlencode({"interval":interval,"period1":946684800,"period2":int(now.timestamp())})
+    result=budget.json(url)["chart"]["result"][0]
+    if result["meta"]["symbol"]!=ticker:raise Unavailable("reference identity")
+    q=result["indicators"]["quote"][0];idx=pd.to_datetime(result["timestamp"],unit="s",utc=True)+pd.Timedelta(seconds=FRAMES[frame])
+    df=pd.DataFrame({k:q[k] if q.get(k) is not None else np.zeros(len(idx)) for k in OHLCV},index=idx).dropna()
+    b=validate(df,now,FRAMES[frame]);return Observation(asset,ticker,"yahoo_reference","index_or_etf_reference",frame,b,now,"provider_reported_volume",url.split("?")[0])
