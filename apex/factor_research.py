@@ -12,6 +12,8 @@ def score_context(intel,asset):
     for s in ("DGS2","DFII10","DTWEXBGS","VIXCLS","BAMLH0A0HYM2","NFCI","DCOILBRENTEU","UST_2Y","UST_10Y"):
         v=macro.get(s,{}).get("change_5_observations")
         if isinstance(v,(float,int)) and math.isfinite(v):out[s]=v
+    for k,r in intel.get("positioning",{}).items():
+        if k==asset and isinstance(r.get("spec_net_oi_fraction"),(int,float)):out["cot_net_oi"]=r["spec_net_oi_fraction"]
     foot=intel.get("derivatives",{}).get(asset,{}).get("values",{}).get("funding",{}).get("value")
     if isinstance(foot,(float,int)) and math.isfinite(foot):out["funding"]=foot
     flow=intel.get("flow",{}).get("assets",{}).get(asset,{}).get("quote_imbalance")
@@ -20,7 +22,7 @@ def score_context(intel,asset):
     if isinstance(mvrv,(float,int)) and math.isfinite(mvrv):out["mvrv"]=mvrv
     for key,row in intel.get("official",{}).items():
         if row.get("status")=="OBSERVED" and (key!="WCESTUS1" or asset=="BRENT"):
-            out[key]=row["change"]
+            out[key]=row.get("change",row.get("value"))
     return out
 
 def evaluate(root):
@@ -41,9 +43,9 @@ def evaluate(root):
             if x[1] not in seen:seen.add(x[1]);ordered.append(x)
         rows=ordered[-500:]
         targets=[]
-        for x,y in zip(rows,rows[1:]):
-            if y[1]-x[1]!=pd.Timedelta(hours=1) or x[0]>=y[1]:continue
-            targets.append((x[3],math.log(y[2]/x[2])))
+        for x,y,z in zip(rows,rows[1:],rows[2:]):
+            if y[1]-x[1]!=pd.Timedelta(hours=1) or z[1]-y[1]!=pd.Timedelta(hours=1) or x[0]>y[1]:continue
+            targets.append((x[3],math.log(z[2]/y[2])))
         if len(targets)<60:
             output[key]={"status":"INSUFFICIENT_PROSPECTIVE_PAIRS","pairs":len(targets)}
             continue

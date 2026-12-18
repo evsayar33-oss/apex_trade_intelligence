@@ -10,6 +10,7 @@ from .notify import assess,send
 from .paper import paper_cycle
 from .forward import track
 from .portfolio import cross_market
+from .shadow import shadow_cycle
 from .factor_research import score_context,evaluate
 from .state import read,atomic,append_receipt,verified_receipts,initial,capacity,size
 from . import VERSION
@@ -34,18 +35,19 @@ def execute(root,mode,cells,limit,now=None):
                 observations.append(obs);ctx=market_context(obs);key=f"{asset}|{obs.instrument}|{obs.provider}|1h"
                 cell=state["cells"].get(key,{});champ=cell.get("champion")
                 plan=candidate_plan(obs,champ["spec"]) if champ else None
-                paper=paper_cycle(root,state,obs,key,champ)
-                observed=track(root,state,obs,key,state["locks"].get(key),plan)
+                # Single forward writer for all locked timeframes lives in shadow_cycle.
+                paper=cell.get("paper",{"status":"NO_LOCKED_CANDIDATE"})
+                observed={"status":"SEE_FORWARD_MONITOR"}
                 decision=gate(obs,ctx,intel,paper,plan)
-                row={"asset":asset,"data":obs.metadata(),"context":ctx,"plan":plan,"paper":paper,"decision":decision,"observed_forward":observed,"factors":score_context(intel,asset),
-                     "chart":[{"time":t.isoformat(),**{k:float(v) for k,v in x.items()}} for t,x in obs.bars.tail(120).iterrows()]}
+                row={"asset":asset,"data":obs.metadata(),"context":ctx,"plan":plan,"paper":paper,"decision":decision,"observed_forward":observed,"factors":score_context(intel,asset)}
             except (Unavailable,ValueError,KeyError,TypeError,IndexError) as e:
                 row={"asset":asset,"decision":{"status":"DATA_UNAVAILABLE","blockers":[str(e)],"broker_order_permission":False}}
             overview.append(row)
+        forward_monitor=shadow_cycle(root,state,observations,budget,now)
         health={"available":sum("data" in r for r in overview),"expected":len(ASSETS),"missing":[r["asset"] for r in overview if "data" not in r],"requests_left":budget.left,"state_bytes":size(root)}
         alert=assess(state,health,now)
         if alert and send(alert["message"]):state["alert_health"]["sent_for"]=alert["fingerprint"]
-        status={"version":VERSION,"observed_at":now.isoformat(),"mode":"RESEARCH_ONLY","health":health,"assets":overview,"intelligence":intel,"cross_market":cross_market(observations),
+        status={"version":VERSION,"observed_at":now.isoformat(),"mode":"RESEARCH_ONLY","health":health,"assets":overview,"intelligence":intel,"cross_market":cross_market(observations),"forward_monitor":forward_monitor,
                 "research":{"cells":state["cells"],"paper_summary":state["paper_summary"]}}
         append_receipt(root,"market",{"observed_at":now.isoformat(),"assets":[{k:v for k,v in x.items() if k!="chart"} for x in overview],"health":health})
         atomic(root/"latest.json",status)

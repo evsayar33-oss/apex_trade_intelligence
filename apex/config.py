@@ -14,7 +14,7 @@ ASSETS = {
     "ETH": Instrument("ETH","ETHUSDT","ETH-USD","crypto_spot",10),
     "NQ": Instrument("NQ","NQ","NQ=F","continuous_futures_proxy",4,"USATECHIDXUSD"),
     "SPX": Instrument("SPX","ES","ES=F","continuous_futures_proxy",4,"USA500IDXUSD"),
-    "BRENT": Instrument("BRENT","ICE B","BZ=F","continuous_futures_proxy",8),
+    "BRENT": Instrument("BRENT","ICE B","BZ=F","continuous_futures_proxy",8,"BRENTCMDUSD"),
     "XAU": Instrument("XAU","GC","GC=F","continuous_futures_proxy",6,"XAUUSD"),
     "XAG": Instrument("XAG","SI","SI=F","continuous_futures_proxy",10,"XAGUSD"),
 }

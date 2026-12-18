@@ -75,6 +75,7 @@ with tab3:
         st.json(plan)
     else:st.info("Geçerli araştırma planı yok.")
     st.write("Karar",row.get("decision",{}));st.write("İlk görülen ileri plan",row.get("observed_forward",{}))
+    st.write("Dondurulmuş ileri araştırmalar",data.get("forward_monitor",{}))
     st.subheader("Manuel pozisyon büyüklüğü")
     st.caption("Girdi değerleri kullanıcının seçtiği risk bütçesine göre örnek hesap; kayma/gap kaybı daha büyük olabilir.")
     c=st.columns(2);equity=c[0].number_input("Sermaye",min_value=0.,value=0.);risk=c[1].number_input("Risk bütçesi (%)",min_value=0.,max_value=100.,value=0.)
@@ -82,6 +83,17 @@ with tab3:
     c=st.columns(2);mult=c[0].number_input("Kontrat çarpanı",min_value=.00001,value=1.);cost=c[1].number_input("Tahmini toplam maliyet (bp)",min_value=0.,value=float(ASSETS[a].cost_bps))
     try:st.metric("Teorik miktar",fmt(position_size(equity,risk,entry,stop,mult,cost),6))
     except ValueError:st.caption("Geçerli değerler girildiğinde miktar hesaplanır.")
+    st.subheader("Portföy toplam stop riski")
+    st.caption("Mevcut pozisyonlarını gir. Risk hesabı netleştirme yapmaz; gap kayıpları tahmini aşabilir.")
+    pos=st.data_editor(pd.DataFrame(columns=["asset","direction","entry","stop","units","multiplier","cost_bps"]),
+                       num_rows="dynamic",key="portfolio_positions",
+                       column_config={"asset":st.column_config.SelectboxColumn("Varlık",options=list(ASSETS)),
+                                      "direction":st.column_config.SelectboxColumn("Yön",options=["LONG","SHORT"]),
+                                      **{k:st.column_config.NumberColumn(k,min_value=0.) for k in ("entry","stop","units","multiplier","cost_bps")}})
+    if len(pos):
+        from apex.portfolio import exposure
+        try:st.json(exposure(pos.to_dict("records"),equity,risk,data.get("cross_market",{}).get("pairs",[])))
+        except (ValueError,TypeError,KeyError):st.warning("Eksik veya geçersiz pozisyon/risk girdisi.")
 with tab4:
     intel=data.get("intelligence",{});st.header("Makroekonomi ve olaylar")
     st.dataframe(pd.DataFrame(list(intel.get("macro",{}).values())),hide_index=True,use_container_width=True)
