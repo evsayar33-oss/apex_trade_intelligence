@@ -18,8 +18,12 @@ def score_context(intel,asset):
     if isinstance(foot,(float,int)) and math.isfinite(foot):out["funding"]=foot
     flow=intel.get("flow",{}).get("assets",{}).get(asset,{}).get("quote_imbalance")
     if isinstance(flow,(float,int)) and math.isfinite(flow):out["flow"]=flow
+    etf=intel.get("etf_flows",{}).get(asset,{})
+    if etf.get("status")=="OBSERVED":out["etf_net_usd_millions"]=etf["net_usd_millions"]
     mvrv=intel.get("chain",{}).get(asset,{}).get("mvrv")
-    if isinstance(mvrv,(float,int)) and math.isfinite(mvrv):out["mvrv"]=mvrv
+    if isinstance(mvrv,(float,int)) and math.isfinite(mvrv):
+        basis=intel.get("chain",{}).get(asset,{}).get("basis","")
+        out["mvrv_blockchain_summary" if basis.startswith("BLOCKCHAIN_COM") else "mvrv"]=mvrv
     for key,row in intel.get("official",{}).items():
         if row.get("status")=="OBSERVED" and (key!="WCESTUS1" or asset=="BRENT"):
             out[key]=row.get("change",row.get("value"))

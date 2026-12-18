@@ -20,3 +20,10 @@ Gerçek CME/ICE kontrat/yürütme ve lisans, tarihsel piyasa konsensüsü, bekle
 ## v1.4.1
 Üretimde gölge replay bekleme sayısı NumPy int64 türündeydi. Kanıt seri hale getirme, yalnız yerel JSON skalerine dönüştürülebilen NumPy türlerini kabul eder; NaN/sonsuzluk yine reddedilir. Gölge bekleme sayısı ayrıca doğrudan int yapılır.
 ALFRED output_type=4 ilk açıklama kayıtları ile BTC/ETH günlük native fiyatlarında 1/3/7 günlük ileri pencere teşhisi eklendi. Açıklamanın ABD yerel günü bitmeden bilgi kullanılmaz. Önceki ilk açıklama ile fark alınır; konsensüs sürprizi değildir. Eğitim medyanı sonraki zaman kesitine taşınır. Bu test bağımsız ileri performans ya da işlem onayı değildir.
+
+## v1.5
+- temel_islem/macro_expectations.py ve official_releases.py (17adc899dcfb36a30a9e4e321f616027709ad1e0) mantığı: CPI aylık beklentisini Nasdaq takviminde biricik, önceki resmi aylık değerle uyumlu, açıklama öncesi kaydet; resmi BLS embargo, dönem ve gerçekleşen değer eşleşmeden fark hesaplama. Diğer ekonomik beklentiler henüz kapsam dışı.
+- global_capital_radar/public_flow_source.py (480ff8f8180230d491b18aa3c64d28c1ee305745) yönteminden Farside Bitcoin/Ethereum ETF toplam akışı: önceki tamamlanmış iş günü, eksiksiz sayısal toplam, yuvarlama toleransı; bağımsız teyit edilmemiş kaynak. [Farside](https://farside.co.uk/btc/).
+- [Blockchain.com BTC MVRV](https://www.blockchain.com/explorer/charts/mvrv) tarihli ve yuvarlanmış yayın özeti yalnız kimlik ve tarih doğrulanırsa üçüncü erişim yolu. ETH için aynı kaynak yoktur. Brent CFD önceki ay kohortunu bağımsız tekrar dener; başarısız ay silinmez.
+- CME günlük bulletin ve ücretsiz gecikmiş settlement dosyaları [resmi duyuru](https://www.cmegroup.com/notices/clearing/2023/11/Chadv23-352.html), [Daily Bulletin](https://www.cmegroup.com/market-data/daily-bulletin.html). 2027 format değişikliği var. ICE end-of-day CSV aboneliklidir. Gerçek canlı kontrat geçmişi için sınırsız ücretsiz lisans doğrulanmadı. Databento tarihsel kredi sınırlı olup sürekli ücretsiz değildir.
+- [LEGACY_PARITY_TR.md](LEGACY_PARITY_TR.md) dokuz eski sistemin kaynak ve işlev ayrımını belgeler. Fiziksel arşivleme yok.
