@@ -5,6 +5,7 @@ from .strategies import Features,catalogue,digest
 from .sim import simulate,summarize,plan
 from .vendor import metrics
 from .config import MIN_BARS,MIN_TRADES,GATE
+from .data import coverage
 
 def block_lower(r,seed=4):
     a=r.to_numpy()
@@ -16,10 +17,10 @@ def block_lower(r,seed=4):
         values.append(float(sample.mean()))
     return float(np.quantile(values,.05))
 
-def run_batch(obs,cursor,seen,trial_total,limit=48):
+def run_batch(obs,cursor,seen,trial_total,limit=48,parents=()):
     b=obs.bars;n=len(b)
     key=f"{obs.asset}|{obs.instrument}|{obs.provider}|{obs.frame}"
-    if n<MIN_BARS:return {"status":"INSUFFICIENT_HISTORY","bars":n,"cursor":cursor,"results":[]}
+    if n<MIN_BARS or coverage(obs)<.65:return {"status":"INSUFFICIENT_HISTORY","bars":n,"cursor":cursor,"results":[]}
     f=Features(b,obs.frame)
     first=int(n*.55);second=int(n*.8)
     # Reserve interval between segments (max 48 bars). No overlapping trade paths.
@@ -29,7 +30,7 @@ def run_batch(obs,cursor,seen,trial_total,limit=48):
     from .config import ASSETS
     cost=ASSETS[obs.asset].cost_bps
     results=[];panel={};ranking=[];specs=[];errors=[]
-    for p in catalogue(key,cursor,limit,obs.frame):
+    for p in catalogue(key,cursor,limit,obs.frame,parents):
         cursor+=1
         if p["id"] in seen:continue
         specs.append(p)
@@ -86,7 +87,7 @@ def run_batch(obs,cursor,seen,trial_total,limit=48):
     return {"status":"MEASURED" if results else "NO_NEW_CANDIDATES","cursor":cursor,"results":results,
             "attempted":len(specs),"pbo_batch":pbo,"pbo_trials":len(panel),"champion":champion,
             "catalogue_digest":digest(specs),"history":{"start":str(b.index[0]),"end":str(b.index[-1]),"bars":n},
-            "errors":errors}
+            "errors":errors,"development_seeds":[x[1] for x in sorted(ranking,key=lambda x:(x[0],x[1]["id"]),reverse=True)[:5]]}
 
 def candidate_plan(obs,spec):
     f=Features(obs.bars,obs.frame);s=f.signal(spec);i=len(obs.bars)-1

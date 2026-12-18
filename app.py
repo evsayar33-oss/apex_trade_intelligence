@@ -74,7 +74,7 @@ with tab3:
         c=st.columns(3);c[0].metric("Giriş",fmt(plan["entry"]));c[1].metric("İlk SL",fmt(plan["stop"]));c[2].metric("TP",fmt(plan["target"]))
         st.json(plan)
     else:st.info("Geçerli araştırma planı yok.")
-    st.write("Karar",row.get("decision",{}))
+    st.write("Karar",row.get("decision",{}));st.write("İlk görülen ileri plan",row.get("observed_forward",{}))
     st.subheader("Manuel pozisyon büyüklüğü")
     st.caption("Girdi değerleri kullanıcının seçtiği risk bütçesine göre örnek hesap; kayma/gap kaybı daha büyük olabilir.")
     c=st.columns(2);equity=c[0].number_input("Sermaye",min_value=0.,value=0.);risk=c[1].number_input("Risk bütçesi (%)",min_value=0.,max_value=100.,value=0.)
@@ -88,7 +88,7 @@ with tab4:
     st.write("Beklenti",intel.get("consensus",{}));st.write("Ekonomik takvim",intel.get("calendar",{}))
     for n in intel.get("news",[]):st.markdown(f"**{n['title']}** — {n['published_at']} · [Resmî kaynak]({n['source']})")
 with tab5:
-    intel=data.get("intelligence",{});st.write("Sermaye akışı",intel.get("flow",{}))
+    intel=data.get("intelligence",{});st.write("Sermaye akışı",intel.get("flow",{}));st.write("COT pozisyonları",intel.get("positioning",{}));st.write("Zincir üstü",intel.get("chain",{}));st.write("Ortak risk bağlamı",data.get("cross_market",{}))
     st.write("Kripto vadeli piyasa bağlamı",intel.get("derivatives",{}))
     st.caption("Funding ve açık pozisyon gerçek fon girişi veya agresif alım/satım anlamına gelmez.")
 with tab6:
@@ -97,7 +97,7 @@ with tab6:
     for key,c in cells.items():
         with st.expander(f"{key} — {c.get('status','—')} · {c.get('measured',0)} test"):
             st.write("Kaynak",c.get("data",{}));st.write("Son aday",c.get("champion",{}));st.write("İleri araştırma",c.get("paper",{}))
-    arc,_=snapshot("archive_latest.json");st.write("Derin arşiv araştırması",arc)
+    st.write("Teknik ve temel faktör birleşimleri / ileri ölçüm",research.get("factor_research",{}));arc,_=snapshot("archive_latest.json");st.write("Derin arşiv araştırması",arc)
     st.caption("Ölçülmüş aday, kazanan değildir. Eksik veri sıfır getiri sayılmaz. Geçmiş tekrar kullanılmış olabilir.")
 with tab7:
     st.header("Sistem sağlığı")
