@@ -27,3 +27,9 @@ ALFRED output_type=4 ilk açıklama kayıtları ile BTC/ETH günlük native fiya
 - [Blockchain.com BTC MVRV](https://www.blockchain.com/explorer/charts/mvrv) tarihli ve yuvarlanmış yayın özeti yalnız kimlik ve tarih doğrulanırsa üçüncü erişim yolu. ETH için aynı kaynak yoktur. Brent CFD önceki ay kohortunu bağımsız tekrar dener; başarısız ay silinmez.
 - CME günlük bulletin ve ücretsiz gecikmiş settlement dosyaları [resmi duyuru](https://www.cmegroup.com/notices/clearing/2023/11/Chadv23-352.html), [Daily Bulletin](https://www.cmegroup.com/market-data/daily-bulletin.html). 2027 format değişikliği var. ICE end-of-day CSV aboneliklidir. Gerçek canlı kontrat geçmişi için sınırsız ücretsiz lisans doğrulanmadı. Databento tarihsel kredi sınırlı olup sürekli ücretsiz değildir.
 - [LEGACY_PARITY_TR.md](LEGACY_PARITY_TR.md) dokuz eski sistemin kaynak ve işlev ayrımını belgeler. Fiziksel arşivleme yok.
+
+### V1.5.1 üretim sonrası kaynak düzeltmeleri
+
+- Farside başlığı iki satırda yayınlayabiliyor: toplam sütunu ilk satırdan, fon kimliği ikinci satırdan doğrulanır. Eksik/aynı gün/farklı toplam içeren satırlar kabul edilmez. Kaynak: https://farside.co.uk/btc/ ve https://farside.co.uk/eth/.
+- Binance vadeli piyasa erişimi HTTP 451 döndürdüğünde aynı sağlayıcıya tekrar istek atılmaz. Ayrı ve halka açık OKX SWAP kaynağı denenir: https://www.okx.com/docs-v5/en/. Fonlama ve açık pozisyon kaynağı, varlık, birim ve gözlem zamanı ayrı tutulur. OKX fonlama kotasyonu kesinleşmiş oran değildir. Farklı borsa faktörleri aynı araştırma serisine birleştirilmez.
+- ETH MVRV: Coin Metrics verisinin ücretsiz erişim ve güncellik sorunu sürerse eksik tutulur; üçüncü taraf tarihli ayna şeması doğrulanmadan kabul edilmez.

@@ -14,8 +14,10 @@ def score_context(intel,asset):
         if isinstance(v,(float,int)) and math.isfinite(v):out[s]=v
     for k,r in intel.get("positioning",{}).items():
         if k==asset and isinstance(r.get("spec_net_oi_fraction"),(int,float)):out["cot_net_oi"]=r["spec_net_oi_fraction"]
-    foot=intel.get("derivatives",{}).get(asset,{}).get("values",{}).get("funding",{}).get("value")
-    if isinstance(foot,(float,int)) and math.isfinite(foot):out["funding"]=foot
+    for key,point in intel.get("derivatives",{}).get(asset,{}).get("values",{}).items():
+        value=point.get("value");venue=point.get("venue")
+        if venue in ("binance","okx") and isinstance(value,(float,int)) and math.isfinite(value):
+            out[key+"_"+venue]=value
     flow=intel.get("flow",{}).get("assets",{}).get(asset,{}).get("quote_imbalance")
     if isinstance(flow,(float,int)) and math.isfinite(flow):out["flow"]=flow
     etf=intel.get("etf_flows",{}).get(asset,{})
