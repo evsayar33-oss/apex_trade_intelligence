@@ -166,3 +166,19 @@ class Added(unittest.TestCase):
         from apex.state import canonical
         self.assertEqual(canonical({"n":np.int64(2)}),b'{"n":2}')
         with self.assertRaises((ValueError,TypeError)):canonical({"n":np.float32(float("nan"))})
+    def test_consensus_prior_and_no_actual(self):
+        from apex.consensus import match
+        t=pd.Timestamp("2027-01-13 13:30",tz="UTC")
+        r={"country":"United States","eventName":"CPI","gmt":"08:30","previous":"0.2%","consensus":"0.3%","actual":""}
+        self.assertEqual(match([r],.2,t),.3)
+        self.assertIsNone(match([r,r],.2,t))
+        self.assertIsNone(match([{**r,"actual":"0.4%"}],.2,t))
+    def test_etf_complete_prior_day(self):
+        from apex.etf_flow import parse_total
+        html="Bitcoin ETF Flow (US$m)<tr><td>Date</td><td>IBIT</td><td>FBTC</td><td>Total</td></tr><tr><td>17 Dec 2026</td><td>2.0</td><td>(1.0)</td><td>1.0</td></tr><tr><td>18 Dec 2026</td><td>100</td><td>2</td><td>102</td></tr>"
+        self.assertEqual(parse_total(html,"BTC",pd.Timestamp("2026-12-18 20:00",tz="UTC"))["net_usd_millions"],1.)
+    def test_blockchain_dated_summary(self):
+        from apex.events import blockchain_mvrv
+        class Mock:
+            def read(self,url):return b"Bitcoin Market Value to Realised Value. The MVRV ratio stood at 0.87 on Dec 16, 2026."
+        self.assertEqual(blockchain_mvrv(Mock(),pd.Timestamp("2026-12-18",tz="UTC"))["mvrv"],.87)

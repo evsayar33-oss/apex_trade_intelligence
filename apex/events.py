@@ -91,6 +91,19 @@ def archived_mvrv(asset,budget,now):
     return {"mvrv":float(r.ratio),"period":r.date.isoformat(),"first_seen_at":now_utc().isoformat(),
             "basis":"COIN_METRICS_CURRENT_VINTAGE_NONCOMMERCIAL_RESEARCH","source":url,"attribution":"Coin Metrics CC BY-NC 4.0"}
 
+def blockchain_mvrv(budget,now):
+    from html import unescape
+    url="https://www.blockchain.com/explorer/charts/mvrv"
+    html=budget.read(url).decode("utf-8-sig")
+    body=" ".join(unescape(re.sub(r"<[^>]*>"," ",html)).split())
+    if "Bitcoin Market Value to Realised Value" not in body:raise Unavailable("MVRV page identity")
+    found=re.findall(r"The MVRV ratio stood at ([0-9]+(?:\.[0-9]+)?) on ([A-Z][a-z]{2} \d{1,2}, \d{4})",body)
+    if len(set(found))!=1:raise Unavailable("dated MVRV publisher summary missing")
+    value,day=found[0];date=pd.Timestamp(day,tz="UTC")
+    if not 0<=(now-date).days<=7 or float(value)<=0:raise Unavailable("MVRV summary stale")
+    return {"mvrv":float(value),"period":date.isoformat(),"first_seen_at":now_utc().isoformat(),
+            "basis":"BLOCKCHAIN_COM_ROUNDED_DATED_PUBLISHER_SUMMARY","source":url}
+
 def chain(budget,now):
     out={}
     for asset in ("BTC","ETH"):
@@ -109,4 +122,7 @@ def chain(budget,now):
             try:out[asset]=archived_mvrv(asset,budget,now)
             except (Unavailable,TypeError,ValueError,KeyError,IndexError) as fallback:
                 out[asset]={"status":"UNAVAILABLE","reason":str(e),"fallback_reason":str(fallback)}
+                if asset=="BTC":
+                    try:out[asset]=blockchain_mvrv(budget,now)
+                    except (Unavailable,ValueError,TypeError,KeyError,UnicodeError) as third:out[asset]["summary_reason"]=str(third)
     return out

@@ -18,7 +18,12 @@ def execute(root):
     if not state.get("brent_archive_v14"):
         asset,frame="BRENT","1h"
         state["brent_archive_v14"]=True
+    elif not state.get("brent_archive_recovery_v15"):
+        asset,frame="BRENT","1h"
+        state["brent_archive_recovery_v15"]=True
     offset=(i//len(cells))%16;month=last-offset*6
+    if asset=="BRENT" and state.get("brent_archive_recovery_v15") and not state.get("brent_previous_cohort_v15"):
+        month=last-1;state["brent_previous_cohort_v15"]=True
     key=f"{asset}|{frame}|{month}"
     try:
         obs=segment(asset,frame,str(month),6,Budget(20,120),now)

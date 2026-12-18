@@ -102,6 +102,7 @@ with tab4:
     for n in intel.get("news",[]):st.markdown(f"**{n['title']}** — {n['published_at']} · [Resmî kaynak]({n['source']})")
 with tab5:
     intel=data.get("intelligence",{});st.write("Sermaye akışı",intel.get("flow",{}));st.write("COT pozisyonları",intel.get("positioning",{}));st.write("Zincir üstü",intel.get("chain",{}));st.write("Ortak risk bağlamı",data.get("cross_market",{}))
+    st.write("Kripto ETF günlük yuvarlanmış akış",intel.get("etf_flows",{}))
     st.write("Kripto vadeli piyasa bağlamı",intel.get("derivatives",{}))
     st.caption("Funding ve açık pozisyon gerçek fon girişi veya agresif alım/satım anlamına gelmez.")
 with tab6:

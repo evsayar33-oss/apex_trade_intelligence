@@ -26,6 +26,8 @@ def execute(root,mode,cells,limit,now=None):
     budget=Budget(seconds=250 if mode=="research" else 140)
     if mode=="market":
         intel=collect(budget,now)
+        from .consensus import cycle as consensus_cycle
+        intel["consensus"]=consensus_cycle(root,state,budget,now,intel["calendar"])
         append_receipt(root,"context",intel)
         atomic(root/"intelligence.json",intel)
         overview=[];observations=[]
