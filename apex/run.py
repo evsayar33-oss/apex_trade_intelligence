@@ -52,6 +52,12 @@ def execute(root,mode,cells,limit,now=None):
     else:
         all_cells=[(a,f) for f in RESEARCH_FRAMES for a in ASSETS]
         outcomes=[]
+        if not state.get("daily_recheck_v13"):
+            all_cells_before=state["cursor"]
+            state["daily_recheck_v13"]=True
+            all_cells=[("NQ","1d"),("SPX","1d"),("BRENT","1d"),("XAU","1d"),("XAG","1d")]
+            state["cursor"]=0
+            cells=len(all_cells)
         for _ in range(cells):
             asset,frame=all_cells[state["cursor"]%len(all_cells)];state["cursor"]+=1
             try:
@@ -71,6 +77,7 @@ def execute(root,mode,cells,limit,now=None):
                 outcomes.append({"asset":asset,"frame":frame,"status":result["status"],"measured":cell["measured"],"receipt":receipt})
             except (Unavailable,ValueError,TypeError,KeyError,IndexError) as e:
                 outcomes.append({"asset":asset,"frame":frame,"status":"UNAVAILABLE","error":str(e)})
+        if "all_cells_before" in locals():state["cursor"]=all_cells_before
         atomic(root/"research.json",{"version":VERSION,"observed_at":now.isoformat(),"outcomes":outcomes,"cells":state["cells"],
               "paper_summary":state["paper_summary"],"factor_research":evaluate(root),"requests_left":budget.left})
         # Store missing-data outcomes too; they never count as completed trials.

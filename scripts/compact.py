@@ -36,6 +36,8 @@ def run(root):
                 if hashlib.sha256(z.read(name)).hexdigest()!=expected:raise RuntimeError("cold content mismatch")
         if not any(x["tag"]==tag for x in index):
             index.append({"tag":tag,"file":path.name,"sha256":hashlib.sha256(downloaded.read_bytes()).hexdigest(),"receipt_count":len(paths),"manifest_digest":identity})
+        from apex.restore import restore
+        restore(downloaded,index,Path(d)/"restore-check")
         # Keep a canonical candidate index for duplicate prevention across cold rotation.
         ids=read(root/"cold"/"ids.json",{})
         for p in paths:

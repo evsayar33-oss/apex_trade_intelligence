@@ -18,6 +18,9 @@ def score_context(intel,asset):
     if isinstance(flow,(float,int)) and math.isfinite(flow):out["flow"]=flow
     mvrv=intel.get("chain",{}).get(asset,{}).get("mvrv")
     if isinstance(mvrv,(float,int)) and math.isfinite(mvrv):out["mvrv"]=mvrv
+    for key,row in intel.get("official",{}).items():
+        if row.get("status")=="OBSERVED" and (key!="WCESTUS1" or asset=="BRENT"):
+            out[key]=row["change"]
     return out
 
 def evaluate(root):
@@ -44,11 +47,12 @@ def evaluate(root):
         if len(targets)<60:
             output[key]={"status":"INSUFFICIENT_PROSPECTIVE_PAIRS","pairs":len(targets)}
             continue
-        common=sorted(set.intersection(*(set(f) for f,_ in targets))) if targets else []
+        common=sorted(set.union(*(set(f) for f,_ in targets))) if targets else []
         report=[]
         for width in (1,2,3):
             for feature_set in combinations(common,width):
-                data=np.array([[f[k] for k in feature_set]+[r] for f,r in targets])
+                data=np.array([[f[k] for k in feature_set]+[r] for f,r in targets if all(k in f for k in feature_set)])
+                if len(data)<60 or np.any(np.ptp(data[:len(data)//2,:-1],axis=0)==0):continue
                 n=len(data);start=n//2;loss=[];base=[]
                 # Expanding training, strictly before predicted outcome. Ridge prevents singular fit.
                 for i in range(start,n):
@@ -60,5 +64,5 @@ def evaluate(root):
                 report.append({"features":feature_set,"mae":float(np.mean(loss)),"baseline_mae":float(np.mean(base)),"test_pairs":len(loss)})
                 if len(report)>=64:break
             if len(report)>=64:break
-        output[key]={"status":"DESCRIPTIVE_WALK_FORWARD_ONLY","pairs":len(targets),"trials":len(report),"results":report}
+        output[key]={"status":"DESCRIPTIVE_WALK_FORWARD_ONLY" if report else "NO_ELIGIBLE_FACTORS","pairs":len(targets),"trials":len(report),"results":report}
     return output

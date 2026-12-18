@@ -127,7 +127,10 @@ def yahoo(asset,frame,budget,now):
     seconds=FRAMES[requested]; error=None
     for host in ("query1.finance.yahoo.com","query2.finance.yahoo.com"):
         try:
-            url=f"https://{host}/v8/finance/chart/{quote(spec.reference,safe='')}?"+urlencode({"interval":interval,"range":period,"includePrePost":"true"})
+            params={"interval":interval,"includePrePost":"true"}
+            if period=="max":params.update(period1=946684800,period2=int(now.timestamp()))
+            else:params["range"]=period
+            url=f"https://{host}/v8/finance/chart/{quote(spec.reference,safe='')}?"+urlencode(params)
             result=budget.json(url)["chart"]["result"][0]
             dates=result["timestamp"]; q=result["indicators"]["quote"][0]
             if result["meta"]["symbol"]!=spec.reference: raise Unavailable("symbol mismatch")

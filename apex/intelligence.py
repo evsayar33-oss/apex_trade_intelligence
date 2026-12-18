@@ -132,5 +132,7 @@ def collect(budget,now):
     for asset in ("BTC","ETH"):
         try:result["flow"]["assets"][asset]=observed_taker_flow(asset,"1h",budget,now)
         except (Unavailable,TypeError,ValueError,KeyError,IndexError) as e:result["flow"]["assets"][asset]={"status":"UNAVAILABLE","reason":str(e)}
+    from .official import official
+    result["official"]=official(budget,now)
     result["observed_at"]=now_utc().isoformat()
     return result
