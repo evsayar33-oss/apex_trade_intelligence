@@ -114,3 +114,42 @@ class Added(unittest.TestCase):
             self.assertEqual((root/"result"/name).read_bytes(),p.read_bytes())
             z.write_bytes(b"corrupt")
             with self.assertRaises(ValueError):restore(z,idx,root/"invalid")
+    def test_partial_conservative_and_weighted_exit(self):
+        from apex.sim import simulate
+        b=pd.DataFrame({"open":[100.,100.,102.],"high":[101.,103.,105.],"low":[99.,99.5,101.],"close":[100.,102.,104.],"volume":[1.,1.,1.]},index=pd.date_range("2020-01-01",periods=3,tz="UTC"))
+        p={"entry":"market","stop_kind":"atr","stop":1.,"target":2.,"exit":"partial","max_hold":12,"entry_offset":.25}
+        _,t=simulate(b,pd.Series([1.,0.,0.],index=b.index),pd.Series(2.,index=b.index),p,0)
+        self.assertEqual(t[0].reason,"partial_then_target")
+        self.assertEqual(t[0].exit,103.)
+        b.iloc[1,b.columns.get_loc("low")]=97.
+        _,t=simulate(b,pd.Series([1.,0.,0.],index=b.index),pd.Series(2.,index=b.index),p,0)
+        self.assertEqual(t[0].exit,98.)
+    def test_frozen_plan_no_forced_early_exit(self):
+        from apex.sim import simulate
+        b=bars(20);start=5;e=float(b.open.iloc[start]);q={"side":1,"entry":e,"stop":e*.5,"target":e*1.5,"risk":e*.5}
+        p={"entry":"market","exit":"trailing","max_hold":12}
+        _,t=simulate(b,pd.Series(0.,index=b.index),pd.Series(2.,index=b.index),p,0,start,start+2,frozen=q,force_end=False)
+        self.assertEqual(t,[])
+        _,t=simulate(b,pd.Series(0.,index=b.index),pd.Series(2.,index=b.index),p,0,start,start+12,frozen=q,force_end=False)
+        self.assertEqual(t[0].reason,"time")
+    def test_calendar_eia_holiday_and_bea(self):
+        from apex.calendar_extra import parse_eia,parse_bea
+        now=pd.Timestamp("2027-01-15",tz="UTC")
+        html="Standard release time<table><tr><td>January 15, 2027</td><td>January 21, 2027</td><td>Thursday</td><td>12:00 p.m.</td></tr></table>"
+        rows=parse_eia(html,now)
+        self.assertEqual(rows[0]["release_at"],"2027-01-21T17:00:00+00:00")
+        self.assertNotIn("2027-01-20",rows[0]["release_at"])
+        b=parse_bea("<tr><td>January 28 8:30 AM</td><td>News</td><td>Personal Income and Outlays</td></tr>",now,2027)
+        self.assertEqual(b[0]["release_at"],"2027-01-28T13:30:00+00:00")
+    def test_portfolio_stop_risk(self):
+        from apex.portfolio import exposure
+        p={"asset":"BTC","direction":"LONG","entry":100,"stop":95,"units":2,"multiplier":1,"cost_bps":0}
+        self.assertEqual(exposure([p],1000,1,[])["remaining_budget"],0)
+        self.assertEqual(exposure([p,p],1000,1,[])["status"],"OVER_BUDGET")
+        with self.assertRaises(ValueError):exposure([{**p,"stop":105}],1000,1,[])
+    def test_mvrv_archive(self):
+        from apex.events import archived_mvrv
+        class Mock:
+            def read(self,url):return b"time,CapMVRVCur\n2026-12-16,1.2\n2026-12-18,9"
+        r=archived_mvrv("BTC",Mock(),pd.Timestamp("2026-12-18 12:00",tz="UTC"))
+        self.assertAlmostEqual(r["mvrv"],1.2)

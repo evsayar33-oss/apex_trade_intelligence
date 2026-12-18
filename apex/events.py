@@ -32,13 +32,28 @@ def calendar(budget,now):
                 if now<=date<=now+pd.Timedelta(days=45):
                     items.append({"event":key,"period":period,"release_at":date.isoformat(),"source":url,"basis":"OFFICIAL_BLS_SCHEDULE","assets":["ALL"]})
         except (Unavailable,ValueError,UnicodeError) as e:errors[key]=str(e)
+    from .calendar_extra import parse_bea,parse_eia
+    try:
+        # Page year must be explicit, particularly across December/January.
+        html=budget.read("https://www.bea.gov/news/schedule").decode("utf-8-sig")
+        year_match=re.search(r"Year\s+(20\d{2})",re.sub(r"<[^>]+>"," ",html))
+        if not year_match:raise ValueError("BEA year unidentified")
+        items.extend(parse_bea(html,now,int(year_match[1])))
+        if (now+pd.Timedelta(days=45)).year>now.year:
+            html=budget.read("https://www.bea.gov/news/schedule/next-year").decode("utf-8-sig")
+            year_match=re.search(r"Year\s+(20\d{2})",re.sub(r"<[^>]+>"," ",html))
+            if not year_match or int(year_match[1])!=now.year+1:raise ValueError("BEA next-year identity")
+            items.extend(parse_bea(html,now,now.year+1))
+    except (Unavailable,ValueError,UnicodeError) as e:errors["BEA"]=str(e)
+    try:items.extend(parse_eia(budget.read("https://www.eia.gov/petroleum/supply/weekly/schedule.php").decode("utf-8-sig"),now))
+    except (Unavailable,ValueError,UnicodeError) as e:errors["EIA"]=str(e)
     # Pinned Tier1 reviewed policy dates; time convention is indicative, not a live schedule verification.
     for day in FOMC_DATES:
         date=pd.Timestamp(day+" 14:00",tz="America/New_York").tz_convert("UTC")
         if now<=date<=now+pd.Timedelta(days=45):
             items.append({"event":"FOMC","release_at":date.isoformat(),"source":"https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm","basis":"PINNED_DATE_EXPECTED_CLOCK_VERIFY_OFFICIAL","assets":["ALL"]})
     return {"status":"PARTIAL" if items else "UNAVAILABLE","events":sorted(items,key=lambda x:x["release_at"]),"errors":errors,
-            "reason":"BLS and pinned FOMC only; EIA/BEA/unplanned events not comprehensively verified"}
+            "reason":"Official BLS/EIA/BEA where available; FOMC expected clock and unscheduled events not comprehensively verified"}
 
 COT_CODES={"XAU":"088691","XAG":"084691"}
 def positioning(budget,now):
@@ -47,7 +62,10 @@ def positioning(budget,now):
         try:
             url="https://publicreporting.cftc.gov/resource/6dca-aqww.json?"+urlencode({
                 "$where":f"cftc_contract_market_code='{code}'","$order":"report_date_as_yyyy_mm_dd DESC","$limit":"3"})
-            rows=budget.json(url);r=rows[0];oi=float(r["open_interest_all"])
+            rows=budget.json(url);r=rows[0]
+            date=pd.Timestamp(r["report_date_as_yyyy_mm_dd"],tz="UTC")
+            if r.get("cftc_contract_market_code")!=code or not 0<=(now-date).days<=21:raise Unavailable("COT identity or stale")
+            oi=float(r["open_interest_all"])
             if oi<=0:raise Unavailable("invalid OI")
             val=(float(r["noncomm_positions_long_all"])-float(r["noncomm_positions_short_all"]))/oi
             if not math.isfinite(val):raise Unavailable("nonfinite COT")
@@ -55,6 +73,23 @@ def positioning(budget,now):
                         "source":url,"basis":"FIRST_OBSERVED_COT_NOT_RELEASE_CLOCK_OR_CAPITAL_FLOW"}
         except (Unavailable,TypeError,ValueError,KeyError,IndexError) as e:out[asset]={"status":"UNAVAILABLE","reason":str(e)}
     return out
+
+def archived_mvrv(asset,budget,now):
+    import io
+    url=f"https://raw.githubusercontent.com/coinmetrics/data/master/csv/{asset.lower()}.csv"
+    df=pd.read_csv(io.BytesIO(budget.read(url)))
+    dates=pd.to_datetime(df["time"],utc=True,errors="coerce")
+    if "CapMVRVCur" in df:
+        ratio=pd.to_numeric(df["CapMVRVCur"],errors="coerce")
+    elif {"CapMrktCurUSD","CapRealUSD"}.issubset(df.columns):
+        ratio=pd.to_numeric(df["CapMrktCurUSD"],errors="coerce")/pd.to_numeric(df["CapRealUSD"],errors="coerce")
+    else:raise Unavailable("matching MVRV metric unavailable")
+    valid=dates.notna()&(dates<now.normalize())&(dates>=now-pd.Timedelta(days=7))&ratio.gt(0)&ratio.map(math.isfinite)
+    points=pd.DataFrame({"date":dates[valid],"ratio":ratio[valid]}).sort_values("date")
+    if points.empty or points.date.duplicated().any():raise Unavailable("MVRV archive stale or duplicate")
+    r=points.iloc[-1]
+    return {"mvrv":float(r.ratio),"period":r.date.isoformat(),"first_seen_at":now_utc().isoformat(),
+            "basis":"COIN_METRICS_CURRENT_VINTAGE_NONCOMMERCIAL_RESEARCH","source":url,"attribution":"Coin Metrics CC BY-NC 4.0"}
 
 def chain(budget,now):
     out={}
@@ -70,5 +105,8 @@ def chain(budget,now):
             if not pairs:raise Unavailable("MVRV components unavailable")
             date,value=max(pairs)
             out[asset]={"mvrv":value,"period":date,"first_seen_at":now_utc().isoformat(),"basis":"REAL_MARKET_CAP_DIV_REALIZED_CAP_CURRENT_VINTAGE","source":url}
-        except (Unavailable,TypeError,ValueError,KeyError) as e:out[asset]={"status":"UNAVAILABLE","reason":str(e)}
+        except (Unavailable,TypeError,ValueError,KeyError) as e:
+            try:out[asset]=archived_mvrv(asset,budget,now)
+            except (Unavailable,TypeError,ValueError,KeyError,IndexError) as fallback:
+                out[asset]={"status":"UNAVAILABLE","reason":str(e),"fallback_reason":str(fallback)}
     return out

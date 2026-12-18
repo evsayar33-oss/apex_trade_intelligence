@@ -15,6 +15,11 @@ def gate(obs,context,intel,paper,signal):
     if not obs.live_eligible:blockers.append("DELAYED_OR_NON_EXECUTABLE_REFERENCE")
     if context["regime"] in ("unknown","stress"):blockers.append("REGIME_RISK_OR_UNKNOWN")
     if intel.get("calendar",{}).get("status")!="VERIFIED":blockers.append("EVENT_CALENDAR_UNVERIFIED")
+    import pandas as pd
+    for event in intel.get("calendar",{}).get("events",[]):
+        if obs.asset not in event.get("assets",[]) and "ALL" not in event.get("assets",[]):continue
+        t=pd.Timestamp(event["release_at"])
+        if abs((t-obs.observed_at).total_seconds())<=3600:blockers.append("SCHEDULED_EVENT_WINDOW:"+event["event"])
     if not paper.get("approval"):blockers.append("NO_INDEPENDENT_ACCEPTANCE")
     if not signal:blockers.append("NO_CURRENT_SETUP")
     if obs.age>2*FRAMES[obs.frame]:blockers.append("STALE")

@@ -41,4 +41,20 @@ def official(budget,now):
                 "basis":"US_WEEKLY_STOCKS_THOUSAND_BARRELS" if oil else "ALFRED_DAY_NOT_INTRADAY_CONSENSUS"}
         except Exception:
             result[name]={"status":"UNAVAILABLE_OR_INVALID"}
+    key=os.getenv("FRED_API_KEY")
+    if key:
+        try:
+            base="https://api.stlouisfed.org/fred/series/observations"
+            params=dict(series_id="GDPNOW",file_type="json",realtime_start=day,realtime_end=day,sort_order="desc",limit=4)
+            obj=budget.json(base+"?"+urlencode(dict(params,api_key=key)))
+            if obj.get("realtime_start")!=day or obj.get("realtime_end")!=day:raise ValueError()
+            period=pd.Timestamp(day).to_period("Q")
+            data=[r for r in obj["observations"] if pd.Timestamp(r["date"]).to_period("Q")==period and r["value"]!="."]
+            if len(data)!=1:raise ValueError()
+            value=float(data[0]["value"])
+            if not math.isfinite(value) or abs(value)>100:raise ValueError()
+            result["GDPNOW"]={"status":"OBSERVED","period":str(period),"value":value,"source":base,"vintage_day":day,
+                              "basis":"ATLANTA_FED_MODEL_NOWCAST_NOT_MARKET_CONSENSUS","first_seen_at":now_utc().isoformat()}
+        except Exception:result["GDPNOW"]={"status":"UNAVAILABLE_OR_INVALID"}
+    else:result["GDPNOW"]={"status":"KEY_MISSING"}
     return result

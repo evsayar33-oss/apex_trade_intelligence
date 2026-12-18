@@ -13,8 +13,11 @@ def execute(root):
     state=read(root/"archive_cursor.json",{"cursor":0,"missing":{}})
     # Distinct six-month windows across 2018 onward; recent windows first.
     now=now_utc();last=now.tz_localize(None).to_period("M")-1
-    cells=[(a,f) for a in ASSETS for f in (("1h","15m") if a in ("BTC","ETH") else ("1h",)) if a!="BRENT"]
+    cells=[(a,f) for a in ASSETS for f in (("1h","15m") if a in ("BTC","ETH") else ("1h",))]
     i=state["cursor"];asset,frame=cells[i%len(cells)]
+    if not state.get("brent_archive_v14"):
+        asset,frame="BRENT","1h"
+        state["brent_archive_v14"]=True
     offset=(i//len(cells))%16;month=last-offset*6
     key=f"{asset}|{frame}|{month}"
     try:

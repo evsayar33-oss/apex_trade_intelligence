@@ -30,7 +30,7 @@ def catalogue(cell,cursor,count,frame,parents=()):
            "stop_kind":"atr" if base else rng.choice(["atr","swing","percent"]),
            "stop":1.5 if base else rng.choice([.75,1,1.5,2,2.5,3]),
            "target":2. if base else rng.choice([1.,1.5,2.,3.,4.,6.,None]),
-           "exit":"bracket" if base else rng.choice(["bracket","breakeven","trailing","time","no_progress","signal_exit"]),
+           "exit":"bracket" if base else rng.choice(["bracket","breakeven","trailing","time","no_progress","signal_exit","partial"]),
            "entry":"market" if base else rng.choice(["market","limit","breakout"]),
            "max_hold":12 if base else rng.choice([3,6,12,24,48]),
            "entry_offset":.25}
@@ -42,7 +42,7 @@ def catalogue(cell,cursor,count,frame,parents=()):
             p={k:v for k,v in parent.items() if k!="id"}
             k=rng.choice(["stop","target","exit","entry","max_hold","regime","side","reverse"])
             values={"stop":[.75,1,1.5,2,2.5,3],"target":[1.,1.5,2.,3.,4.,6.,None],
-                    "exit":["bracket","breakeven","trailing","time","no_progress","signal_exit"],
+                    "exit":["bracket","breakeven","trailing","time","no_progress","signal_exit","partial"],
                     "entry":["market","limit","breakout"],"max_hold":[3,6,12,24,48],
                     "regime":["any","trend","range","stress","calm"],
                     "side":["both","long","short"],"reverse":[True,False]}
