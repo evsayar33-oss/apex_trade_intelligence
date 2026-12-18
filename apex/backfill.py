@@ -24,6 +24,11 @@ def execute(root):
     offset=(i//len(cells))%16;month=last-offset*6
     if asset=="BRENT" and state.get("brent_archive_recovery_v15") and not state.get("brent_previous_cohort_v15"):
         month=last-1;state["brent_previous_cohort_v15"]=True
+    if not state.get("brent_endian_retry_v151") and any("Big-endian" in str(v) for v in state["missing"].values()):
+        matches=sorted(k for k,v in state["missing"].items() if k.startswith("BRENT|1h|") and "Big-endian" in str(v))
+        if matches:
+            asset,frame,old=matches[-1].split("|");month=pd.Period(old,freq="M")
+            state["brent_endian_retry_v151"]=True
     key=f"{asset}|{frame}|{month}"
     try:
         obs=segment(asset,frame,str(month),6,Budget(20,120),now)
