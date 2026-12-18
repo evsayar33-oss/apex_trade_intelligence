@@ -182,3 +182,34 @@ class Added(unittest.TestCase):
         class Mock:
             def read(self,url):return b"Bitcoin Market Value to Realised Value. The MVRV ratio stood at 0.87 on Dec 16, 2026."
         self.assertEqual(blockchain_mvrv(Mock(),pd.Timestamp("2026-12-18",tz="UTC"))["mvrv"],.87)
+
+    def test_etf_split_headers(self):
+        from apex.etf_flow import parse_total
+        html="Bitcoin ETF Flow (US$m)<tr><td></td><td>Blackrock</td><td>Fidelity</td><td>Total</td></tr><tr><td></td><td>IBIT</td><td>FBTC</td><td></td></tr><tr><td>17 Dec 2026</td><td>2.0</td><td>(1.0)</td><td>1.0</td></tr><tr><td>18 Dec 2026</td><td>-</td><td>-</td><td>0.0</td></tr>"
+        self.assertEqual(parse_total(html,"BTC",pd.Timestamp("2026-12-18 20:00",tz="UTC"))["net_usd_millions"],1.)
+    def test_derivative_fallback_venue_separation(self):
+        from apex.intelligence import derivatives_context
+        from apex.data import Unavailable
+        from apex.factor_research import score_context
+        now=pd.Timestamp("2026-12-18 20:00",tz="UTC")
+        class Mock:
+            def json(self,url):
+                if "binance" in url:raise Unavailable("HTTP 451")
+                asset="BTC" if "BTC" in url else "ETH"
+                return {"code":"0","data":[{"instId":asset+"-USDT-SWAP","ts":str(int(now.timestamp()*1000)),"fundingRate":"0.0001","oiCcy":"40","fundingTime":str(int(now.timestamp()*1000)+3600000)}]}
+        r=derivatives_context(Mock(),now)
+        self.assertEqual(r["BTC"]["values"]["open_interest"]["venue"],"okx")
+        f=score_context({"derivatives":r},"BTC")
+        self.assertEqual(f["funding_okx"],.0001)
+        self.assertNotIn("funding_binance",f)
+
+    def test_duka_big_endian_volume(self):
+        import lzma,struct
+        from apex.history import dukascopy_month
+        # Network-order exchange archive; volume must be native endian before pandas filtering.
+        payload=b"".join(struct.pack(">iiiiif",i*3600,80000,80500,79000,81000,1.5) for i in range(10))
+        class Mock:
+            def read(self,url):return lzma.compress(payload)
+        r=dukascopy_month("BRENT","2026-10",Mock(),pd.Timestamp("2026-12-18",tz="UTC"))
+        self.assertEqual(len(r.bars),10)
+        self.assertEqual(r.bars.volume.iloc[0],1.5)

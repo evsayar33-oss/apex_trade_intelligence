@@ -3,7 +3,7 @@ from datetime import datetime,timezone
 from email.utils import parsedate_to_datetime
 from urllib.parse import urlencode
 from xml.etree import ElementTree as ET
-import csv,io,os,json,zipfile
+import csv,io,os,json,zipfile,math
 import pandas as pd
 from .data import Unavailable,now_utc,observed_taker_flow
 from .events import calendar,positioning,chain
@@ -99,19 +99,40 @@ def rss_context(budget,now):
         except (Unavailable,ValueError,TypeError,ET.ParseError) as e:errors[name]=str(e)
     return items,errors
 
+def _derivative_point(r, field, stamp, now, source, venue, instrument, unit):
+    value=float(r[field]);time=pd.to_datetime(int(r[stamp]),unit="ms",utc=True)
+    age=(now-time).total_seconds()
+    if not math.isfinite(value) or not -60<=age<=900 or unit=="base_asset" and value<0:raise Unavailable("invalid or stale derivative point")
+    return {"value":value,"timestamp":time.isoformat(),"source":source,"venue":venue,"instrument":instrument,"unit":unit}
+
 def derivatives_context(budget,now):
     out={}
     for asset in ("BTC","ETH"):
-        fields={};errors={}
+        fields={};errors={};binance=asset+"USDT";okx=asset+"-USDT-SWAP"
         for key,endpoint in {"funding":"premiumIndex","open_interest":"openInterest"}.items():
             try:
-                url=f"https://fapi.binance.com/fapi/v1/{endpoint}?symbol={asset}USDT"
+                url=f"https://fapi.binance.com/fapi/v1/{endpoint}?symbol={binance}"
                 r=budget.json(url)
-                if r.get("symbol")!=asset+"USDT":raise Unavailable("instrument mismatch")
-                fields[key]={"value":float(r["lastFundingRate" if key=="funding" else "openInterest"]),
-                             "timestamp":pd.to_datetime(r["time"],unit="ms",utc=True).isoformat(),"source":url}
-            except (Unavailable,ValueError,KeyError,TypeError) as e:errors[key]=str(e)
-        out[asset]={"instrument":asset+"USDT perpetual","observed_at":now.isoformat(),"values":fields,"errors":errors}
+                if r.get("symbol")!=binance:raise Unavailable("instrument mismatch")
+                fields[key]=_derivative_point(r,"lastFundingRate" if key=="funding" else "openInterest","time",now,url,"binance",binance,"per_funding_interval" if key=="funding" else "base_asset")
+            except (Unavailable,ValueError,KeyError,TypeError) as e:errors["binance_"+key]=str(e)
+        if len(fields)!=2:
+            for key,endpoint in {"funding":"funding-rate","open_interest":"open-interest"}.items():
+                if key in fields:continue
+                try:
+                    url=f"https://www.okx.com/api/v5/public/{endpoint}?instId={okx}"
+                    if key=="open_interest":url+="&instType=SWAP"
+                    obj=budget.json(url)
+                    if obj.get("code")!="0" or len(obj["data"])!=1:raise Unavailable("OKX response schema")
+                    r=obj["data"][0]
+                    if r.get("instId")!=okx:raise Unavailable("instrument mismatch")
+                    point=_derivative_point(r,"fundingRate" if key=="funding" else "oiCcy","ts",now,url,"okx",okx,"per_funding_interval" if key=="funding" else "base_asset")
+                    if key=="funding":
+                        point["funding_at"]=pd.to_datetime(int(r["fundingTime"]),unit="ms",utc=True).isoformat()
+                        point["basis"]="PUBLISHED_CURRENT_FUNDING_QUOTE_NOT_SETTLED_RATE"
+                    fields[key]=point
+                except (Unavailable,ValueError,KeyError,TypeError,IndexError) as e:errors["okx_"+key]=str(e)
+        out[asset]={"instrument":asset+" USDT perpetual; see per-field venue and instrument","observed_at":now.isoformat(),"values":fields,"errors":errors}
     return out
 
 def collect(budget,now):

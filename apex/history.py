@@ -18,7 +18,7 @@ def dukascopy_month(asset,month,budget,now):
     rec=np.frombuffer(data,dtype=np.dtype(">i4,>i4,>i4,>i4,>i4,>f4"))
     idx=start+pd.to_timedelta(rec["f0"].astype(np.int64),unit="s")+pd.Timedelta(hours=1)
     if idx.min()<=start or idx.max()>start+pd.offsets.MonthBegin():raise Unavailable("archive timestamp range")
-    frame=pd.DataFrame({"open":rec["f1"]/1000.,"high":rec["f4"]/1000.,"low":rec["f3"]/1000.,"close":rec["f2"]/1000.,"volume":rec["f5"]},index=idx)
+    frame=pd.DataFrame({"open":rec["f1"]/1000.,"high":rec["f4"]/1000.,"low":rec["f3"]/1000.,"close":rec["f2"]/1000.,"volume":rec["f5"].astype(np.float64)},index=idx)
     b=validate(frame,now,3600)
     # This is a dealer bid CFD quote, not CME trade tape or underlying future.
     return Observation(asset,spec.duka,"dukascopy","dealer_bid_cfd_reference","1h",b,now,"dealer_volume_proxy",url)

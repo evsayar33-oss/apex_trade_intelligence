@@ -9,11 +9,17 @@ def parse_total(html,asset,now):
     from html import unescape
     text=" ".join(unescape(re.sub(r"<[^>]*>"," ",html)).split())
     if not re.search(name+r"\s+ETF Flow\s*\(US\$m\)",text,re.I):raise ValueError("flow identity or units")
-    index=None;records={}
+    index=None;total_header=None;records={}
     for row in rows(html):
-        if "Total" in row and ("IBIT" in row or "ETHA" in row):
+        if "Total" in row and not re.fullmatch(r"\d{1,2} [A-Za-z]{3} \d{4}",row[0]) and row[0]!="Total":
             if row.count("Total")!=1:raise ValueError("duplicate total")
-            index=row.index("Total");continue
+            total_header=row.index("Total")
+            if "IBIT" in row or "ETHA" in row:index=total_header
+            continue
+        if total_header is not None and ("IBIT" in row or "ETHA" in row):
+            expected={"BTC":"IBIT","ETH":"ETHA"}[asset]
+            if expected not in row or len(row) not in (total_header,total_header+1):raise ValueError("flow header mismatch")
+            index=total_header;continue
         if index is None or len(row)<=index or not re.fullmatch(r"\d{1,2} [A-Za-z]{3} \d{4}",row[0]):continue
         date=pd.Timestamp(row[0]).date()
         if date>=now.tz_convert("America/New_York").date() or date.weekday()>=5 or (now.date()-date).days>14:continue

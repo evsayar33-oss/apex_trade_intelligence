@@ -26,7 +26,7 @@ class Budget:
             if len(body)>MAX_RESPONSE_BYTES: raise Unavailable("response budget")
             return body
         except HTTPError as e:
-            if e.code in (403,418,429): self.cooldown.add(host)
+            if e.code in (403,418,429,451): self.cooldown.add(host)
             raise Unavailable("HTTP "+str(e.code)) from e
         except (URLError,TimeoutError,OSError) as e:
             raise Unavailable(type(e).__name__) from e
