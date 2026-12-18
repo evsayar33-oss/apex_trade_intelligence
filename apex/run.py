@@ -1,0 +1,81 @@
+"""Bounded research and market snapshots; atomically published by a single writer."""
+import argparse,os,json,traceback
+from pathlib import Path
+from .config import ASSETS,RESEARCH_FRAMES,MAX_CELLS,MAX_TRIALS_PER_CELL,MAX_STATE_BYTES
+from .data import Budget,fetch,now_utc,Unavailable
+from .research import run_batch,candidate_plan
+from .intelligence import collect
+from .risk import market_context,gate
+from .paper import paper_cycle
+from .state import read,atomic,append_receipt,verified_receipts,initial,capacity,size
+from . import VERSION
+
+def execute(root,mode,cells,limit,now=None):
+    now=now if now is not None else now_utc();root.mkdir(parents=True,exist_ok=True)
+    capacity(root);state=read(root/"engine.json",initial())
+    # Full content integrity check on each research cycle; single writer protected in CI.
+    seen={k:set(v) for k,v in read(root/"cold"/"ids.json",{}).items()}
+    if mode=="research":
+        for row in verified_receipts(root,"research"):
+            seen.setdefault(row["cell"],set()).update(x["id"] for x in row["result"]["results"])
+    budget=Budget(seconds=250 if mode=="research" else 140)
+    if mode=="market":
+        intel=collect(budget,now)
+        append_receipt(root,"context",intel)
+        atomic(root/"intelligence.json",intel)
+        overview=[]
+        for asset in ASSETS:
+            try:
+                obs=fetch(asset,"1h",budget,now)
+                ctx=market_context(obs);key=f"{asset}|{obs.instrument}|{obs.provider}|1h"
+                cell=state["cells"].get(key,{});champ=cell.get("champion")
+                plan=candidate_plan(obs,champ["spec"]) if champ else None
+                paper=paper_cycle(root,state,obs,key,champ)
+                decision=gate(obs,ctx,intel,paper,plan)
+                row={"asset":asset,"data":obs.metadata(),"context":ctx,"plan":plan,"paper":paper,"decision":decision,
+                     "chart":[{"time":t.isoformat(),**{k:float(v) for k,v in x.items()}} for t,x in obs.bars.tail(120).iterrows()]}
+            except (Unavailable,ValueError,KeyError,TypeError,IndexError) as e:
+                row={"asset":asset,"decision":{"status":"DATA_UNAVAILABLE","blockers":[str(e)],"broker_order_permission":False}}
+            overview.append(row)
+        health={"available":sum("data" in r for r in overview),"expected":len(ASSETS),"requests_left":budget.left,"state_bytes":size(root)}
+        status={"version":VERSION,"observed_at":now.isoformat(),"mode":"RESEARCH_ONLY","health":health,"assets":overview,"intelligence":intel,
+                "research":{"cells":state["cells"],"paper_summary":state["paper_summary"]}}
+        append_receipt(root,"market",{"observed_at":now.isoformat(),"assets":[{k:v for k,v in x.items() if k!="chart"} for x in overview],"health":health})
+        atomic(root/"latest.json",status)
+    else:
+        all_cells=[(a,f) for f in RESEARCH_FRAMES for a in ASSETS]
+        outcomes=[]
+        for _ in range(cells):
+            asset,frame=all_cells[state["cursor"]%len(all_cells)];state["cursor"]+=1
+            try:
+                obs=fetch(asset,frame,budget,now,research=True)
+                key=f"{asset}|{obs.instrument}|{obs.provider}|{frame}"
+                cell=state["cells"].get(key,{"cursor":0,"trials":0,"measured":0})
+                result=run_batch(obs,cell["cursor"],seen.get(key,set()),cell["trials"],limit)
+                receipt=append_receipt(root,"research",{"cell":key,"at":now.isoformat(),"data":obs.metadata(),"result":result})
+                cell["cursor"]=result["cursor"];cell["trials"]+=result.get("attempted",0);cell["measured"]+=sum(x["status"]=="MEASURED" for x in result["results"])
+                cell["last_receipt"]=receipt;cell["status"]=result["status"];cell["data"]=obs.metadata()
+                # Preserve earlier challenger/lock, do not overwrite with failed or different data.
+                if result.get("champion") and key not in state["locks"]:cell["champion"]=result["champion"]
+                paper=paper_cycle(root,state,obs,key,cell.get("champion"))
+                cell["paper"]=paper
+                state["cells"][key]=cell
+                outcomes.append({"asset":asset,"frame":frame,"status":result["status"],"measured":cell["measured"],"receipt":receipt})
+            except (Unavailable,ValueError,TypeError,KeyError,IndexError) as e:
+                outcomes.append({"asset":asset,"frame":frame,"status":"UNAVAILABLE","error":str(e)})
+        atomic(root/"research.json",{"version":VERSION,"observed_at":now.isoformat(),"outcomes":outcomes,"cells":state["cells"],
+              "paper_summary":state["paper_summary"],"requests_left":budget.left})
+        # Store missing-data outcomes too; they never count as completed trials.
+        append_receipt(root,"research_health",{"observed_at":now.isoformat(),"outcomes":outcomes})
+    capacity(root)
+    atomic(root/"engine.json",state,limit=2*1024*1024)
+    return status["health"] if mode=="market" else outcomes
+
+def main():
+    parser=argparse.ArgumentParser()
+    parser.add_argument("--state",default="state");parser.add_argument("--mode",choices=["research","market"],default="market")
+    parser.add_argument("--cells",type=int,default=3);parser.add_argument("--trials",type=int,default=48)
+    args=parser.parse_args()
+    if not 1<=args.cells<=MAX_CELLS or not 1<=args.trials<=MAX_TRIALS_PER_CELL:parser.error("capacity limit")
+    print(json.dumps(execute(Path(args.state),args.mode,args.cells,args.trials),ensure_ascii=False,indent=2))
+if __name__=="__main__":main()

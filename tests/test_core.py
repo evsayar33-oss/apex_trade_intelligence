@@ -1,0 +1,57 @@
+import unittest,tempfile
+from pathlib import Path
+import numpy as np,pandas as pd
+from apex.data import validate,parse_binance,Unavailable,Observation,now_utc
+from apex.strategies import Features,catalogue,FAMILIES,digest
+from apex.sim import simulate,plan
+from apex.research import run_batch
+from apex.state import append_receipt,verified_receipts,atomic
+from apex.risk import gate,position_size
+
+def bars(n=1100):
+    rng=np.random.default_rng(42);c=100*np.exp(np.cumsum(rng.normal(.0003,.012,n)));o=np.r_[c[0],c[:-1]]
+    return pd.DataFrame({"open":o,"high":np.maximum(o,c)*1.005,"low":np.minimum(o,c)*.995,"close":c,"volume":np.arange(n)+100.},index=pd.date_range("2020-01-01",periods=n,freq="D",tz="UTC"))
+class Tests(unittest.TestCase):
+    def test_strict_gap(self):
+        b=bars(20).drop(bars(20).index[5])
+        self.assertEqual(len(validate(b,now_utc(),86400,True)),14)
+    def test_invalid(self):
+        b=bars(20);b.iloc[1,1]=1
+        with self.assertRaises(Unavailable):validate(b,now_utc(),86400)
+    def test_binance_open_time_close_and_microseconds(self):
+        row=[1577836800000000,1,2,1,2,10]
+        b=parse_binance([row],86400,pd.Timestamp("2020-01-02",tz="UTC"))
+        self.assertEqual(b.index[0],pd.Timestamp("2020-01-02",tz="UTC"))
+    def test_catalogue_and_prefix_invariance(self):
+        b=bars(320);a=Features(b,"1d");prefix=Features(b.iloc[:260],"1d")
+        rules=list(catalogue("X",0,len(FAMILIES),"1d"))
+        self.assertEqual(len({p["family"] for p in rules}),len(FAMILIES))
+        for p in rules:
+            with self.subTest(family=p["family"]):
+                pd.testing.assert_series_equal(a.signal(p).iloc[:260],prefix.signal(p),check_names=False)
+        self.assertEqual(rules,list(catalogue("X",0,len(FAMILIES),"1d")))
+    def test_sim_stop_first(self):
+        b=pd.DataFrame({"open":[100.,100.,100.],"high":[101.,110.,101.],"low":[99.,90.,99.],"close":[100.,100.,100.],"volume":[1.,1.,1.]},index=pd.date_range("2020-01-01",periods=3,tz="UTC"))
+        p={"entry":"market","stop_kind":"atr","stop":1.,"target":2.,"exit":"bracket","max_hold":12,"entry_offset":.25}
+        r,t=simulate(b,pd.Series([1.,0.,0.],index=b.index),pd.Series(2.,index=b.index),p,10)
+        self.assertEqual(t[0].reason,"stop");self.assertEqual(t[0].entry,100);self.assertEqual(t[0].initial_stop,98);self.assertLess(t[0].r,-1)
+    def test_research(self):
+        b=bars();o=Observation("BTC","BTCUSDT","binance","crypto_spot","1d",b,now_utc(),"native","test")
+        result=run_batch(o,0,set(),0,limit=6)
+        self.assertEqual(result["attempted"],6);self.assertEqual(result["cursor"],6)
+        self.assertTrue(any(x["status"]=="MEASURED" for x in result["results"]))
+        self.assertFalse((result.get("champion") or {}).get("proven",False))
+    def test_receipt(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d);x={"a":1};k=append_receipt(root,"r",x)
+            self.assertEqual(k,append_receipt(root,"r",x));self.assertEqual(list(verified_receipts(root,"r")),[x])
+            file=next(root.rglob("*.gz"));file.write_bytes(b"bad")
+            with self.assertRaises(Exception):list(verified_receipts(root,"r"))
+    def test_gate(self):
+        b=bars();obs=Observation("NQ","NQ=F","yahoo","continuous_futures_proxy","1d",b,now_utc(),"reported","test")
+        d=gate(obs,{"regime":"stress"},{},{},{"direction":"LONG"})
+        self.assertFalse(d["signal_permission"]);self.assertFalse(d["broker_order_permission"]);self.assertGreater(len(d["blockers"]),2)
+    def test_risk(self):
+        self.assertEqual(position_size(10000,1,100,95,1,0),20)
+        with self.assertRaises(ValueError):position_size(10000,1,100,100,1,0)
+if __name__=="__main__":unittest.main()

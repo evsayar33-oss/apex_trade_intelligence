@@ -1,0 +1,22 @@
+[
+  {
+    "filename": "apex/vendor/indicator_bank.py",
+    "source": "eaverse/eaverse/indicator_bank.py",
+    "sha": "ee6f53d7aec11f3637ae94c5e2ac4e3758ed106f"
+  },
+  {
+    "filename": "apex/vendor/metrics.py",
+    "source": "quant_superlab/lab/metrics.py",
+    "sha": "722f99bdcdbbdac88d05b4ce213fc427c1d5d3b2"
+  },
+  {
+    "filename": "apex/vendor/exit_policy_research.py",
+    "source": "quant_superlab/lab/exit_policy_research.py",
+    "sha": "3dd83c47bece7dc023caf6a3635cfa008fca31cb"
+  },
+  {
+    "filename": "apex/vendor/features.py",
+    "source": "quant_superlab/ict/ictlab/features.py",
+    "sha": "ce903910fd33041707eb702e9c313b418032244f"
+  }
+]
