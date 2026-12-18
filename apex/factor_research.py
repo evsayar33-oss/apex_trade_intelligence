@@ -9,7 +9,7 @@ from .vendor.drivers import validated_association
 
 def score_context(intel,asset):
     macro=intel.get("macro",{});out={}
-    for s in ("DGS2","DFII10","DTWEXBGS","VIXCLS","BAMLH0A0HYM2","NFCI","DCOILBRENTEU"):
+    for s in ("DGS2","DFII10","DTWEXBGS","VIXCLS","BAMLH0A0HYM2","NFCI","DCOILBRENTEU","UST_2Y","UST_10Y"):
         v=macro.get(s,{}).get("change_5_observations")
         if isinstance(v,(float,int)) and math.isfinite(v):out[s]=v
     foot=intel.get("derivatives",{}).get(asset,{}).get("values",{}).get("funding",{}).get("value")

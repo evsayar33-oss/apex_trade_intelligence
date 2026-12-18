@@ -17,6 +17,24 @@ def block_lower(r,seed=4):
         values.append(float(sample.mean()))
     return float(np.quantile(values,.05))
 
+def timing_diagnostics(trades,frame):
+    from collections import defaultdict,Counter
+    from .config import FRAMES
+    group=defaultdict(list);holds=[]
+    for t in trades:
+        entered=pd.Timestamp(t.entry_at);exited=pd.Timestamp(t.exit_at)
+        # Bar timestamp is the close; bin entry to the opening clock, not close.
+        clock=entered-pd.Timedelta(seconds=FRAMES[frame])
+        label=str(clock.day_name()) if frame in ("1d","1w") else f"{clock.hour//4*4:02d}:00 UTC"
+        group[label].append(t.r)
+        holds.append(max(1,round((exited-entered).total_seconds()/FRAMES[frame])+1))
+    by_time=[{"entry_bucket":k,"trades":len(v),"mean_r":float(np.mean(v)),
+              "positive_r_fraction":float(np.mean(np.array(v)>0)),"status":"LOW_SAMPLE" if len(v)<10 else "DESCRIPTIVE"}
+             for k,v in sorted(group.items())]
+    return {"by_entry_time":by_time,"holding_bars_median":float(np.median(holds)) if holds else None,
+            "holding_bars_p90":float(np.quantile(holds,.9)) if holds else None,
+            "exit_reasons":dict(Counter(t.reason for t in trades)),"basis":"REUSED_HISTORICAL_DIAGNOSTIC_NOT_RECOMMENDATION"}
+
 def run_batch(obs,cursor,seen,trial_total,limit=48,parents=()):
     b=obs.bars;n=len(b)
     key=f"{obs.asset}|{obs.instrument}|{obs.provider}|{obs.frame}"
@@ -80,7 +98,7 @@ def run_batch(obs,cursor,seen,trial_total,limit=48,parents=()):
                       dsr>=GATE["dsr"] and pbo is not None and pbo<=GATE["pbo"] and lower is not None and
                       lower>0 and all(x>0 for x in neighbour))
         champion={"id":p["id"],"spec":p,"development":rep,"diagnostic_oos":summary,
-                  "normal_cost_oos":summarize(base,bt),"buy_hold_reference":benchmark,
+                  "normal_cost_oos":summarize(base,bt),"timing_diagnostics":timing_diagnostics(ht,obs.frame),"buy_hold_reference":benchmark,
                   "dsr":float(dsr),"pbo_batch":pbo,"oos_block_mean_5pct":lower,"neighbor_development":neighbour,
                   "status":"FORWARD_CANDIDATE" if eligible else "WATCH",
                   "historical_oos_is_reusable_diagnostic":True,"proven":False}
