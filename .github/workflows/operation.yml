@@ -29,6 +29,13 @@ jobs:
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
     steps:
       - uses: actions/checkout@v4
+        id: checkout_first
+        continue-on-error: true
+        with:
+          fetch-depth: 1
+      - name: Retry transient checkout failure
+        if: steps.checkout_first.outcome == 'failure'
+        uses: actions/checkout@v4
         with:
           fetch-depth: 1
       - uses: actions/setup-python@v5

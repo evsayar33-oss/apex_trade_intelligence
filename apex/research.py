@@ -4,7 +4,7 @@ import pandas as pd
 from .strategies import Features,catalogue,digest
 from .sim import simulate,summarize,plan
 from .vendor import metrics
-from .config import MIN_BARS,MIN_TRADES,GATE
+from .config import MIN_BARS,MIN_TRADES,GATE,minimum_bars
 from .data import coverage
 
 def block_lower(r,seed=4):
@@ -38,11 +38,12 @@ def timing_diagnostics(trades,frame):
 def run_batch(obs,cursor,seen,trial_total,limit=48,parents=()):
     b=obs.bars;n=len(b)
     key=f"{obs.asset}|{obs.instrument}|{obs.provider}|{obs.frame}"
-    if n<MIN_BARS or coverage(obs)<.65:return {"status":"INSUFFICIENT_HISTORY","bars":n,"cursor":cursor,"results":[]}
+    if n<minimum_bars(obs.frame) or coverage(obs)<.65:return {"status":"INSUFFICIENT_HISTORY","bars":n,"cursor":cursor,"results":[]}
     f=Features(b,obs.frame)
     first=int(n*.55);second=int(n*.8)
     # Reserve interval between segments (max 48 bars). No overlapping trade paths.
-    cuts=(max(200,int(first*.35)),first-48,first,second-48,second,n)
+    short_weekly=obs.frame=='1w' and n<MIN_BARS
+    cuts=(max(80 if short_weekly else 200,int(first*.35)),first-48,first,second-48,second,n)
     if cuts[1]<=cuts[0] or cuts[3]<=cuts[2]:
         return {"status":"INSUFFICIENT_SLICES","bars":n,"cursor":cursor,"results":[]}
     from .config import ASSETS
@@ -55,7 +56,7 @@ def run_batch(obs,cursor,seen,trial_total,limit=48,parents=()):
         specs.append(p)
         try:
             s=f.signal(p)
-            if int(s.notna().sum())<MIN_BARS//2:
+            if int(s.notna().sum())<minimum_bars(obs.frame)//2:
                 results.append({"id":p["id"],"spec":p,"status":"INSUFFICIENT_FEATURE"});continue
             r,t=simulate(b,s,f.atr,p,cost*2,cuts[0],cuts[1])
             rv,tv=simulate(b,s,f.atr,p,cost*2,cuts[2],cuts[3])
@@ -95,18 +96,18 @@ def run_batch(obs,cursor,seen,trial_total,limit=48,parents=()):
         for scale in (.8,1.2):
             q={**p,"stop":p["stop"]*scale,"swing_buffer":.25*scale}
             nr,nt=simulate(b,s,f.atr,q,cost*2,cuts[0],cuts[1]);neighbour.append(summarize(nr,nt)["net_return"])
-        eligible=bool(summary["trades"]>=8 and summary["net_return"]>0 and
+        eligible=bool(not short_weekly and summary["trades"]>=8 and summary["net_return"]>0 and
                       dsr>=GATE["dsr"] and pbo is not None and pbo<=GATE["pbo"] and lower is not None and
                       lower>0 and all(x>0 for x in neighbour))
         champion={"id":p["id"],"spec":p,"development":rep,"diagnostic_oos":summary,
                   "normal_cost_oos":summarize(base,bt),"timing_diagnostics":timing_diagnostics(ht,obs.frame),"buy_hold_reference":benchmark,
                   "dsr":float(dsr),"pbo_batch":pbo,"oos_block_mean_5pct":lower,"neighbor_development":neighbour,
                   "status":"FORWARD_CANDIDATE" if eligible else "WATCH",
-                  "historical_oos_is_reusable_diagnostic":True,"proven":False}
+                  "historical_oos_is_reusable_diagnostic":True,"short_weekly_diagnostic_only":short_weekly,"proven":False}
     return {"status":"MEASURED" if results else "NO_NEW_CANDIDATES","cursor":cursor,"results":results,
             "attempted":len(specs),"pbo_batch":pbo,"pbo_trials":len(panel),"champion":champion,
             "catalogue_digest":digest(specs),"history":{"start":str(b.index[0]),"end":str(b.index[-1]),"bars":n},
-            "errors":errors,"development_seeds":[x[1] for x in sorted(ranking,key=lambda x:(x[0],x[1]["id"]),reverse=True)[:5]]}
+            "errors":errors,"short_weekly_diagnostic_only":short_weekly,"development_seeds":[x[1] for x in sorted(ranking,key=lambda x:(x[0],x[1]["id"]),reverse=True)[:5]]}
 
 def candidate_plan(obs,spec):
     f=Features(obs.bars,obs.frame);s=f.signal(spec);i=len(obs.bars)-1

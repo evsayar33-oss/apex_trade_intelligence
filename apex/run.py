@@ -62,6 +62,11 @@ def execute(root,mode,cells,limit,now=None):
             all_cells=[("NQ","1d"),("SPX","1d"),("BRENT","1d"),("XAU","1d"),("XAG","1d")]
             state["cursor"]=0
             cells=len(all_cells)
+        # Immediate targeted recheck once; retain sequential rotation cursor.
+        if not state.get("daily_same_instrument_v16") and "all_cells_before" not in locals():
+            all_cells_before=state["cursor"];state["daily_same_instrument_v16"]=True
+            all_cells=[("NQ","1d"),("BTC","1w"),("ETH","1w")]
+            state["cursor"]=0;cells=len(all_cells)
         for _ in range(cells):
             asset,frame=all_cells[state["cursor"]%len(all_cells)];state["cursor"]+=1
             try:
@@ -84,7 +89,11 @@ def execute(root,mode,cells,limit,now=None):
         if "all_cells_before" in locals():state["cursor"]=all_cells_before
         from .macro_history import cycle as macro_cycle
         macro_history=macro_cycle(root,Budget(max_requests=24,seconds=75),now)
-        atomic(root/"research.json",{"version":VERSION,"observed_at":now.isoformat(),"outcomes":outcomes,"cells":state["cells"],
+        measured_pairs={(k.split("|")[0],k.split("|")[-1]) for k,v in state["cells"].items() if v.get("measured",0)>0}
+        coverage_status={"target":len(ASSETS)*len(RESEARCH_FRAMES),"measured_pairs":len(measured_pairs),
+                         "pending":[f"{a}|{f}" for f in RESEARCH_FRAMES for a in ASSETS if (a,f) not in measured_pairs],
+                         "basis":"MEASURED_DIAGNOSTIC_NOT_SOURCE_SUFFICIENCY_OR_ACCEPTANCE"}
+        atomic(root/"research.json",{"coverage_status":coverage_status,"version":VERSION,"observed_at":now.isoformat(),"outcomes":outcomes,"cells":state["cells"],
               "paper_summary":state["paper_summary"],"factor_research":evaluate(root),"macro_history":macro_history,"requests_left":budget.left})
         # Store missing-data outcomes too; they never count as completed trials.
         append_receipt(root,"research_health",{"observed_at":now.isoformat(),"outcomes":outcomes})

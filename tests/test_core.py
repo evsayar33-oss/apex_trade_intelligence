@@ -213,3 +213,39 @@ class Added(unittest.TestCase):
         r=dukascopy_month("BRENT","2026-10",Mock(),pd.Timestamp("2026-12-18",tz="UTC"))
         self.assertEqual(len(r.bars),10)
         self.assertEqual(r.bars.volume.iloc[0],1.5)
+
+    def test_weekly_diagnostic_is_not_acceptance(self):
+        from apex.config import minimum_bars,MIN_BARS
+        b=bars(460);b.index=pd.date_range("2017-01-02",periods=len(b),freq="7D",tz="UTC")
+        obs=Observation("BTC","BTCUSDT","binance","crypto_spot","1w",b,b.index[-1],"native","mock")
+        self.assertLess(minimum_bars("1w"),MIN_BARS)
+        result=run_batch(obs,0,set(),0,limit=4)
+        self.assertEqual(result["status"],"MEASURED")
+        self.assertTrue(result["short_weekly_diagnostic_only"])
+        if result["champion"]:self.assertNotEqual(result["champion"]["status"],"FORWARD_CANDIDATE")
+
+    def test_yahoo_sparse_same_instrument_retry(self):
+        from apex.data import yahoo
+        now=pd.Timestamp("2026-12-18T21:00:00Z")
+        class Mock:
+            def __init__(self):self.urls=[]
+            def json(self,url):
+                self.urls.append(url)
+                sample=bars(20 if "period1=" in url else 800)
+                sample.index=pd.bdate_range("2020-01-01",periods=len(sample),tz="UTC")
+                return {"chart":{"result":[{"timestamp":[int(t.timestamp()) for t in sample.index],
+                 "meta":{"symbol":"NQ=F"},"indicators":{"quote":[sample.to_dict(orient="list")]}}]}}
+        b=Mock();obs=yahoo("NQ","1d",b,now)
+        self.assertEqual(obs.instrument,"NQ=F")
+        self.assertEqual(len(obs.bars),800)
+        self.assertIn("range=10y",obs.source)
+
+    def test_independent_venue_requires_complete_overlap(self):
+        from apex.corroboration import compare
+        b=bars(20);t=b.index[-1]
+        a=Observation("BTC","BTCUSDT","binance","crypto_spot","1d",b,t,"native","primary")
+        o=Observation("BTC","BTC-USDT","okx","crypto_spot_reference","1d",b.copy(),t,"native","other")
+        self.assertEqual(compare(a,o,b.index[-2],t)["status"],"CORROBORATED")
+        o.bars=o.bars.iloc[:-1]
+        self.assertEqual(compare(a,o,b.index[-2],t)["status"],"INCOMPLETE_OVERLAP")
+        self.assertEqual(compare(a,a,t,t)["status"],"IDENTITY_MISMATCH")

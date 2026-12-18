@@ -35,3 +35,12 @@ ALFRED output_type=4 ilk açıklama kayıtları ile BTC/ETH günlük native fiya
 - ETH MVRV: Coin Metrics verisinin ücretsiz erişim ve güncellik sorunu sürerse eksik tutulur; üçüncü taraf tarihli ayna şeması doğrulanmadan kabul edilmez.
 
 - Brent arşivinden gerçek baytlar alındı; big-endian hacim dizisi pandas ile uyumsuzdu. Yerel sayısal tipe dönüşüm ve başarısız kohort için otomatik yeniden deneme eklendi.
+
+### V1.6.0 — Arşivleme öncesi üretim ve kanıt güçlendirmeleri
+
+- Zamanlanmış çalışmada 20:08 UTC checkout bağlantı hatası (GitHub HTTP bağlantısı) görüldü; sonraki 20:28 UTC research çalışması başarılı. İlk checkout başarısız olursa ikinci checkout adımı çalışır. GitHub'ın cron gecikmesini veya iş iptalini garantiyle engellemez.
+- NQ ve diğer Yahoo günlük/haftalık verilerinde max aralık yetersizse aynı sembolün 10y/5y/2y aralığı denenir; ETF/endeks referansı ayrı kalır. Kripto araştırması için 4 sayfa kapalı bar; haftalık 320–599 bar yalnız tarihsel teşhis, aday kabulü 600 bar kuralından muaf değil.
+- Binance arşivinde tam aylık kapsam ve komşu ay boşlukları doğrulanır; Brent dahil başarısız altı aylık kaynak kohortları iki aylık farklı kimlikli alt kohortlarda adil dönüşümlü yeniden denenir. Alt kohort asıl altı aylık açığı kapatmaz.
+- Araştırma anlık verisi tekil varlık/zaman dilimi kapsamını açıkça raporlar. Bu sayı veri yeterliliği veya ACCEPT değildir.
+- İlk gözlenen kripto planı ve kapanışı için aynı kotasyon para birimli ayrı OKX borsa mumu OHLC karşılaştırılır. Tam örtüşme ve %1 teşhis toleransı şartı; tolerans farklı borsalar arasındaki olağan farkı araştırmak için seçilmiştir, gerçekleşen emir kanıtı değildir. Eksik/uyumsuz gözlem doğrulanmış sayılmaz. 90 gün ve 30 doğrulanmış kapanış + pozitif net sonuç yalnız bağımsız inceleme isteği oluşturur; otomatik onay yok.
+- Ücretsiz ETH MVRV ve borsa-lisanslı geleneksel piyasa tape erişimi henüz doğrulanmadı; sahte veri üretilmez.

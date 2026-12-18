@@ -6,7 +6,8 @@ from .strategies import Features
 import pandas as pd
 import numpy as np
 
-def track(root,state,obs,key,lock,plan):
+def track(root,state,obs,key,lock,plan,independent=None):
+    from .corroboration import compare
     ledger=state.setdefault("observed_plans",{})
     summary=state.setdefault("observed_summary",{})
     signals=state.setdefault("last_observed_signal",{})
@@ -43,10 +44,18 @@ def track(root,state,obs,key,lock,plan):
                                     "exit_at":trade.exit_at,"reason":trade.reason,"r":trade.r,"net":trade.net}
                         elif len(jumps):result={"status":"UNPRICED_GAP"}
         if result is None:return {"status":"PENDING","first_eligible_close":pending["first_eligible_close"],"bars":len(b)}
+        if result["status"]=="SETTLED_REFERENCE":
+            result["settlement_corroboration"]=compare(obs,independent,expected,pd.Timestamp(result["exit_at"]))
         result={**pending,**result,"observed_at":obs.observed_at.isoformat()}
         receipt=append_receipt(root,"observed_forward",result)
         book=summary.setdefault(key,{"settled":0,"missing":0,"sum_r":0.})
-        if result["status"]=="SETTLED_REFERENCE":book["settled"]+=1;book["sum_r"]+=result["r"]
+        if result["status"]=="SETTLED_REFERENCE":
+            book["settled"]+=1;book["sum_r"]+=result["r"]
+            # Separate the subset verified on both observation and settlement.
+            if result.get("entry_corroboration",{}).get("status")=="CORROBORATED" and result.get("settlement_corroboration",{}).get("status")=="CORROBORATED":
+                book["corroborated_settled"]=book.get("corroborated_settled",0)+1
+                book["corroborated_sum_r"]=book.get("corroborated_sum_r",0.)+result["r"]
+                book["corroborated_compound"]=book.get("corroborated_compound",1.)*(1+result["net"])
         else:book["missing"]+=1
         del ledger[key]
         return {"receipt":receipt,"status":result["status"],**book}
@@ -57,6 +66,7 @@ def track(root,state,obs,key,lock,plan):
     # Next full bar after actual observation. Native crypto uses continuous UTC; reference sessions may gap.
     eligible=obs.observed_at.ceil(delta)+delta
     pending={"key":key,"id":spec["id"],"observed_at":obs.observed_at.isoformat(),"first_eligible_close":eligible.isoformat(),
-             "max_hold_bars":spec["max_hold"],"plan":plan,"spec":spec,"basis":"FIRST_SEEN_FROZEN_REFERENCE_NOT_BROKER_FILL"}
+             "max_hold_bars":spec["max_hold"],"plan":plan,"spec":spec,"basis":"FIRST_SEEN_FROZEN_REFERENCE_NOT_BROKER_FILL",
+             "entry_corroboration":compare(obs,independent,obs.last,obs.last)}
     receipt=append_receipt(root,"observed_plan",pending);ledger[key]=pending;signals[key]=str(obs.last)
     return {"status":"OBSERVED_PLAN_LOCKED","receipt":receipt,"first_eligible_close":eligible.isoformat()}
