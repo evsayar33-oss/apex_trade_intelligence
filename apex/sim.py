@@ -24,7 +24,7 @@ def plan(bars,atr,i,side,p):
     if p["entry"]=="limit":entry=c-side*p["entry_offset"]*a
     if p["entry"]=="breakout":entry=float(bars.high.iloc[i] if side==1 else bars.low.iloc[i])
     if p["stop_kind"]=="swing":
-        part=bars.iloc[max(0,i-9):i+1];stop=float(part.low.min()-.25*a if side==1 else part.high.max()+.25*a)
+        part=bars.iloc[max(0,i-9):i+1];stop=float(part.low.min()-p.get("swing_buffer",.25)*a if side==1 else part.high.max()+p.get("swing_buffer",.25)*a)
     else:
         dist=a*p["stop"] if p["stop_kind"]=="atr" else entry*p["stop"]/100
         stop=entry-side*dist

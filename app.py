@@ -85,6 +85,7 @@ with tab3:
 with tab4:
     intel=data.get("intelligence",{});st.header("Makroekonomi ve olaylar")
     st.dataframe(pd.DataFrame(list(intel.get("macro",{}).values())),hide_index=True,use_container_width=True)
+    st.write("ABD enflasyon, istihdam ve petrol stokları",intel.get("official",{}))
     st.write("Beklenti",intel.get("consensus",{}));st.write("Ekonomik takvim",intel.get("calendar",{}))
     for n in intel.get("news",[]):st.markdown(f"**{n['title']}** — {n['published_at']} · [Resmî kaynak]({n['source']})")
 with tab5:

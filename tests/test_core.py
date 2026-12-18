@@ -86,3 +86,31 @@ class Added(unittest.TestCase):
         result,errors=fred_context(Stub(),pd.Timestamp("2026-12-18",tz="UTC"))
         self.assertEqual(result["DGS2"]["value"],4.2)
         self.assertIn("batch",errors)
+    def test_secret_redaction_and_vintage(self):
+        from unittest.mock import patch
+        from apex.official import official
+        class Provider:
+            def json(self,url):
+                if "eia.gov" in url:raise RuntimeError(url)
+                return dict(realtime_start="2026-12-17",realtime_end="2026-12-17",
+                    observations=[dict(date="2026-11-01",value="11"),dict(date="2026-10-01",value="10")])
+        with patch.dict("os.environ",{"FRED_API_KEY":"hidden123","EIA_API_KEY":"hidden123"}):
+            result=official(Provider(),pd.Timestamp("2026-12-18",tz="UTC"))
+            self.assertNotIn("hidden123",str(result))
+            self.assertEqual(result["PAYEMS"]["change"],1)
+            self.assertEqual(result["WCESTUS1"]["status"],"UNAVAILABLE_OR_INVALID")
+    def test_restore_and_corruption(self):
+        import json,hashlib,zipfile
+        from apex.restore import restore
+        from apex.strategies import digest
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d);append_receipt(root,"market",{"ok":1})
+            p=next(root.rglob("*.gz"));name=str(p.relative_to(root))
+            m={name:hashlib.sha256(p.read_bytes()).hexdigest()};z=root/"test.zip"
+            with zipfile.ZipFile(z,"w") as f:
+                f.write(p,name);f.writestr("manifest.json",json.dumps(m))
+            idx=[dict(file=z.name,sha256=hashlib.sha256(z.read_bytes()).hexdigest(),receipt_count=1,manifest_digest=digest(m))]
+            restore(z,idx,root/"result")
+            self.assertEqual((root/"result"/name).read_bytes(),p.read_bytes())
+            z.write_bytes(b"corrupt")
+            with self.assertRaises(ValueError):restore(z,idx,root/"invalid")

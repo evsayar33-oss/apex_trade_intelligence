@@ -51,6 +51,7 @@ def run_batch(obs,cursor,seen,trial_total,limit=48,parents=()):
     for p in catalogue(key,cursor,limit,obs.frame,parents):
         cursor+=1
         if p["id"] in seen:continue
+        seen.add(p["id"])
         specs.append(p)
         try:
             s=f.signal(p)
@@ -92,7 +93,7 @@ def run_batch(obs,cursor,seen,trial_total,limit=48,parents=()):
         # Neighboring stop/target robustness evaluated only on development.
         neighbour=[]
         for scale in (.8,1.2):
-            q={**p,"stop":p["stop"]*scale}
+            q={**p,"stop":p["stop"]*scale,"swing_buffer":.25*scale}
             nr,nt=simulate(b,s,f.atr,q,cost*2,cuts[0],cuts[1]);neighbour.append(summarize(nr,nt)["net_return"])
         eligible=bool(summary["trades"]>=8 and summary["net_return"]>0 and
                       dsr>=GATE["dsr"] and pbo is not None and pbo<=GATE["pbo"] and lower is not None and
