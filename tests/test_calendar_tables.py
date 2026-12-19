@@ -1,6 +1,6 @@
 import unittest
 from datetime import datetime,timezone
-from apex.terminal_tables import calendar_tables
+from apex.calendar_projection import calendar_tables
 from apex.calendar_extra import parse_bea
 import pandas as pd
 
@@ -84,3 +84,13 @@ class VisualPriorityTests(unittest.TestCase):
         matrix=asset_matrix_html(days,tables)
         self.assertEqual(matrix.count('<table class="apex-matrix">'),2)
         self.assertEqual(matrix.count('<td class='),128)
+
+    def test_production_bea_and_eia_event_shapes(self):
+        bea=event("BEA_RELEASE","2026-12-23T13:30:00Z","GDP (Third Estimate), Industries, Corporate Profits, State GDP, and State Personal Income, 3rd Quarter 2026")
+        pce=event("BEA_RELEASE","2026-12-23T13:30:00Z","Personal Income and Outlays, November 2026")
+        oil=event("EIA_WPSR","2026-12-23T15:30:00Z",assets=["BRENT"])
+        _,tables,_=calendar_tables([bea,pce,oil],[],"UTC",NOW)
+        self.assertEqual({r["Etki önceliği"] for r in active(tables["USD"])},{"Orta","Yüksek"})
+        brent=active(tables["BRENT"])
+        self.assertEqual(brent[-1]["Etki önceliği"],"Yüksek")
+        self.assertIn("XAU",active(tables["USD"])[1]["Etki öncelikleri"])
