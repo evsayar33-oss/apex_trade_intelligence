@@ -151,8 +151,6 @@ def collect(budget,now):
     except (Unavailable,ValueError,KeyError,TypeError,OSError) as e:result["errors"]["treasury"]=str(e)
     result["news"],err=rss_context(budget,now);result["errors"].update(err)
     result["derivatives"]=derivatives_context(budget,now)
-    from .liquidity import collect_order_books
-    result["order_books"]=collect_order_books(budget,now)
     result["calendar"]=calendar(budget,now)
     result["positioning"]=positioning(budget,now)
     result["chain"]=chain(budget,now)
@@ -164,5 +162,7 @@ def collect(budget,now):
     result["etf_flows"]=etf_collect(budget,now)
     from .official import official
     result["official"]=official(budget,now)
+    from .liquidity import collect_order_books
+    result["order_books"]=collect_order_books(budget,now)
     result["observed_at"]=now_utc().isoformat()
     return result
