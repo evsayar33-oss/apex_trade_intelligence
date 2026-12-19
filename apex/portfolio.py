@@ -1,21 +1,51 @@
 """Same-clock return context and concentration, no unobserved quote interpolation."""
 import pandas as pd
 import numpy as np
+
+def _aligned_hourly_returns(a,b):
+    def one(obs):
+        close=pd.Series(obs.bars.close,dtype=float).sort_index()
+        close=close[~close.index.duplicated(keep="last")]
+        ret=close.pct_change()
+        contiguous=close.index.to_series().diff().dt.total_seconds().eq(3600)
+        return ret.where(contiguous)
+    return pd.concat([one(a).rename("x"),one(b).rename("y")],axis=1,join="inner").dropna()
+
+def _lag_diagnostics(df,max_lag=3,min_pairs=30):
+    rows=[]
+    # Reindex to a complete hourly clock before shifting. A missing hour stays missing.
+    clock=pd.date_range(df.index.min(),df.index.max(),freq="h",tz=df.index.tz)
+    hourly=df.reindex(clock)
+    for lag in range(-max_lag,max_lag+1):
+        x=hourly.x.shift(lag);pair=pd.concat([x.rename("x"),hourly.y],axis=1).dropna()
+        if len(pair)<min_pairs or pair.x.std()==0 or pair.y.std()==0:continue
+        rows.append({"lag_hours":lag,"correlation":float(pair.x.corr(pair.y)),"observations":len(pair)})
+    return rows
+
 def cross_market(observations):
+    """Aligned hourly return association; descriptive only, not causality."""
     if len(observations)<2:return {"status":"INSUFFICIENT_ASSETS","pairs":[]}
     pairs=[]
     for i,a in enumerate(observations):
         for b in observations[i+1:]:
-            x,y=a.bars.close.pct_change(),b.bars.close.pct_change()
-            # Exact timestamp alignment; only equal interval gaps contribute.
-            x=x.where(a.bars.index.to_series().diff().dt.total_seconds().eq(3600))
-            y=y.where(b.bars.index.to_series().diff().dt.total_seconds().eq(3600))
-            df=pd.concat([x.rename("x"),y.rename("y")],axis=1).dropna().tail(120)
+            df=_aligned_hourly_returns(a,b).tail(120)
             if len(df)<30 or df.x.std()==0 or df.y.std()==0:continue
             co=float(df.x.corr(df.y))
-            if np.isfinite(co):
-                pairs.append({"a":a.asset,"b":b.asset,"correlation":co,"observations":len(df),"first_aligned":df.index[0].isoformat(),"last_aligned":df.index[-1].isoformat(),
-                              "concentration_warning":abs(co)>=.75,"basis":"ALIGNED_REFERENCE_RETURNS_NOT_POSITION_EXPOSURE"})
+            if not np.isfinite(co):continue
+            rolling={}
+            for window in (30,60,120):
+                sample=df.tail(window)
+                rolling[str(window)]={"correlation":float(sample.x.corr(sample.y)) if len(sample)>=30 and sample.x.std()>0 and sample.y.std()>0 else None,
+                                      "observations":len(sample)}
+            down=df[(df.x<0)&(df.y<0)]
+            downside=float(down.x.corr(down.y)) if len(down)>=20 and down.x.std()>0 and down.y.std()>0 else None
+            spearman=float(df.corr(method="spearman").iloc[0,1])
+            lags=_lag_diagnostics(df)
+            pairs.append({"a":a.asset,"b":b.asset,"correlation":co,"spearman":spearman,
+                          "downside_correlation":downside,"rolling":rolling,"lag_diagnostics":lags,
+                          "observations":len(df),"first_aligned":df.index[0].isoformat(),"last_aligned":df.index[-1].isoformat(),
+                          "concentration_warning":abs(co)>=.75,
+                          "basis":"ALIGNED_HOURLY_REFERENCE_RETURNS_NOT_CAUSALITY_OR_POSITION_EXPOSURE"})
     return {"status":"OBSERVED" if pairs else "INSUFFICIENT_ALIGNED_DATA","pairs":pairs}
 
 def exposure(positions,equity,risk_pct,correlations):
