@@ -74,8 +74,53 @@ class MonitorTests(unittest.TestCase):
                 self.assertEqual(outlook["status"],"RESEARCH_ESTIMATE")
                 self.assertEqual(outlook["version"],"outlook-v1")
                 self.assertEqual(repaired["daily_attempts"][asset]["outlook_repair_version"],"outlook-v1")
+                self.assertEqual(repaired["daily_attempts"][asset]["requests_left"],10)
             cycle(root,[],NOW+pd.Timedelta(minutes=20),fetcher)
             self.assertEqual(len(calls),len(ASSETS))
+
+    def test_budget_deferred_daily_source_gets_one_six_hour_retry(self):
+        calls=[]
+        ix=pd.date_range(end=NOW,periods=400,freq="D")
+        close=100*np.exp(np.cumsum(np.random.default_rng(77).normal(0,.01,len(ix))))
+        bars=pd.DataFrame({"close":close},index=ix)
+        def fetcher(a,frame,budget,now):
+            calls.append((a,frame,budget.left))
+            return Observation(a,a,"test","reference",frame,bars,now,"none","https://example.com")
+
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)
+            daily={}
+            attempts={}
+            for asset in ASSETS:
+                if asset!="XAG":
+                    daily[asset]={
+                        "status":"OBSERVED",
+                        "data":{"frame":"1d","last_closed":NOW.isoformat(),"observed_at":NOW.isoformat()},
+                        "outlook":{"1d":{"version":"outlook-v1","status":"RESEARCH_ESTIMATE"}},
+                    }
+                    attempts[asset]={
+                        "day":NOW.date().isoformat(),
+                        "at":(NOW-pd.Timedelta(hours=7)).isoformat(),
+                        "count":2,"status":"OBSERVED",
+                        "outlook_repair_version":"outlook-v1",
+                    }
+                else:
+                    attempts[asset]={
+                        "day":NOW.date().isoformat(),
+                        "at":(NOW-pd.Timedelta(hours=7)).isoformat(),
+                        "count":2,"status":"UNAVAILABLE",
+                        "outlook_repair_version":"outlook-v1",
+                        "reason":"yahoo: request budget",
+                    }
+            (root/"regime_monitor.json").write_text(__import__("json").dumps({
+                "daily":daily,"daily_attempts":attempts,
+            }))
+            repaired=cycle(root,[],NOW,fetcher)
+            self.assertEqual(calls,[( "XAG","1d",10 )])
+            self.assertEqual(repaired["daily"]["XAG"]["outlook"]["1d"]["status"],"RESEARCH_ESTIMATE")
+            self.assertEqual(repaired["daily_attempts"]["XAG"]["count"],3)
+            cycle(root,[],NOW+pd.Timedelta(minutes=20),fetcher)
+            self.assertEqual(len(calls),1)
 
     def test_macro_missing_and_time(self):
         p={"value":20,"period":"2026-12-18","ranks":{"level_rank":{"rank":80,"n":100}}}
