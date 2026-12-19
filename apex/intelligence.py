@@ -53,7 +53,8 @@ def fred_context(budget,now):
             df=pd.DataFrame({"value":x[valid],"period":dates[valid]}).drop_duplicates("period").sort_values("period")
             if len(df):
                 z=df.value;d=df.period
-                out[s]={"label":SERIES[s],"value":float(z.iloc[-1]),"period":str(d.iloc[-1].date()),
+                from .regime_monitor import macro_ranks
+                out[s]={"ranks":macro_ranks(z),"label":SERIES[s],"value":float(z.iloc[-1]),"period":str(d.iloc[-1].date()),
                         "change_5_observations":float(z.iloc[-1]-z.iloc[-6]) if len(z)>5 else None,
                         "first_seen_at":now_utc().isoformat(),"source":url,"basis":"CURRENT_VINTAGE_NOT_HISTORICAL_RELEASE"}
     try:attempt(list(SERIES))
@@ -73,9 +74,10 @@ def treasury_context(budget,now):
     dates=pd.to_datetime(data["Date"],errors="coerce");valid=dates.notna()&(dates.dt.date<now.date())
     rows=pd.DataFrame({"date":dates[valid],"2y":pd.to_numeric(data["2 Yr"],errors="coerce")[valid],"10y":pd.to_numeric(data["10 Yr"],errors="coerce")[valid]}).dropna().sort_values("date")
     if rows.empty:raise Unavailable("Treasury empty curve")
+    from .regime_monitor import macro_ranks
     last=rows.iloc[-1];out={}
     for col,name,label in (("2y","UST_2Y","Treasury 2-year nominal yield"),("10y","UST_10Y","Treasury 10-year nominal yield")):
-        out[name]={"label":label,"value":float(last[col]),"period":str(last["date"].date()),"change_5_observations":float(last[col]-rows[col].iloc[-6]) if len(rows)>5 else None,
+        out[name]={"ranks":macro_ranks(rows[col]),"label":label,"value":float(last[col]),"period":str(last["date"].date()),"change_5_observations":float(last[col]-rows[col].iloc[-6]) if len(rows)>5 else None,
                    "first_seen_at":now_utc().isoformat(),"source":url,"basis":"OFFICIAL_TREASURY_CURRENT_VINTAGE"}
     return out
 

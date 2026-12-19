@@ -280,9 +280,16 @@ elif nav=="Makro / haber":
     display_calendar("USD")
     st.subheader("Varlığa özel takvim ve haberler")
     target=st.selectbox("Varlık takvimi",list(ASSETS)+["Tümü"],key="event_asset",format_func=lambda x:x+" · "+ASSET_NAMES[x] if x in ASSETS else "Tümü")
-    for a in (list(ASSETS) if target=="Tümü" else [target]):
-        st.markdown("**"+a+" · "+ASSET_NAMES[a]+"**")
-        display_calendar(a)
+    # Asset matrix includes both dated scheduled announcements and already-published news.
+    chosen_assets=list(ASSETS) if target=="Tümü" else [target]
+    filtered_assets={a:[r for r in tables[a] if mode=="Tümü" or r["Tür"]==mode] for a in chosen_assets}
+    # Keep all 16 dates, even when the detail list is filtered to one day.
+    from apex.flow_ui import asset_calendar_matrix
+    st.markdown(asset_calendar_matrix(days,filtered_assets,complete,include_news=True),unsafe_allow_html=True)
+    st.caption("T: planlı takvim · H: yayımlanmış haber. Y / O / D / ?: yüksek / orta / dolaylı / belirsiz izleme önceliği. Haber gelecekte varsayılmaz.")
+    for a in chosen_assets:
+        with st.expander(a+" · "+ASSET_NAMES[a]+" — olay ayrıntıları"):
+            display_calendar(a)
     if excluded: st.caption(f"İlişkisi açıkça sınıflandırılmayan {excluded} kayıt tabloya alınmadı; ham kanıtta görülebilir.")
     st.subheader("Doğrulanmış açıklama beklentileri")
     expectations=[{"Dönem":v.get("period"),"Açıklama UTC":v.get("release_at"),"Beklenti (%)":v.get("expected"),
@@ -320,10 +327,8 @@ elif nav=="Makro / haber":
             with st.expander("Son olay gözlemleri ve eksik pencere kanıtları"):
                 st.dataframe(pd.DataFrame(study["recent"]),hide_index=True,use_container_width=True)
     st.caption("En az 30 ayrı olay günü olmadan dağılım yok. Ham fiyat değişimi nedensel haber etkisi veya strateji getirisi değildir. Referans fiyatlar işlem yapılabilir fiyat sayılmaz.")
-    st.subheader("Ekonomik göstergeler")
     macro=intel.get("macro",{})
-    macro_names={"DGS2":"ABD 2 yıl faiz","DFII10":"ABD 10 yıl reel faiz","DTWEXBGS":"Geniş dolar endeksi","BAMLH0A0HYM2":"HY kredi farkı","NFCI":"Finansal koşullar","VIXCLS":"VIX","UST_10Y":"ABD 10 yıl faiz","UST_2Y":"ABD 2 yıl faiz"}
-    cards([card_html(macro_names.get(k,v.get("label",k)),fmt(v.get("value")),str(v.get("period","—"))+" · kaynak birimi") for k,v in macro.items()])
+    st.caption("Ekonomik göstergelerin yorumları Akış ve korelasyon sayfasına taşındı.")
     official=intel.get("official",{})
     st.subheader("Resmî açıklamalar / model tahmini")
     names={"CPIAUCSL":"TÜFE endeksi","PCEPI":"PCE endeksi","PAYEMS":"Tarım dışı istihdam (bin)","GDPNOW":"GDPNow model tahmini","WCESTUS1":"Petrol stokları"}
@@ -331,37 +336,82 @@ elif nav=="Makro / haber":
     details("Makro, resmî açıklama, beklenti ve takvim kanıtı",{"macro":macro,"official":official,"consensus":consensus,"calendar":cal,"news":news})
 
 elif nav=="Akış ve korelasyon":
-    st.subheader("Kripto ETF akışı")
-    etf=intel.get("etf_flows",{})
-    bars([(f"{a} · {v.get('period','—')}",v.get("net_usd_millions")) for a,v in etf.items()],"Milyon USD")
-    st.caption("Yayıncının yuvarlanmış tamamlanmış gün verisi; bağımsız teyit değildir.")
-    st.subheader("Funding ve açık pozisyon")
-    for a,v in intel.get("derivatives",{}).items():
-        values=v.get("values",{});fund=values.get("funding",{});oi=values.get("open_interest",{})
-        cards([card_html(a+" funding",fraction(fund.get("value"),4,True),str(fund.get("venue","—"))+" · dönem başına"),
-               card_html(a+" açık pozisyon",fmt(oi.get("value")),str(oi.get("venue","—"))+" · baz varlık")])
-    st.caption("Funding ve açık pozisyon gerçek fon girişi veya agresif alım/satım anlamına gelmez.")
-    st.subheader("Pozisyonlanma ve zincir üstü")
-    cards([card_html(a+" COT net / OI",fraction(v.get("spec_net_oi_fraction")),str(v.get("position_date","—"))[:10]) for a,v in intel.get("positioning",{}).items()]
-          +[card_html(a+" MVRV",fmt(v.get("mvrv")),str(v.get("period",label(v.get("status"))))[:24]) for a,v in intel.get("chain",{}).items()]
-          +[card_html(a+" taker dengesizliği",fraction(v.get("quote_imbalance"),2,True),"Mum toplamı; tam işlem akışı değil") for a,v in intel.get("flow",{}).get("assets",{}).items()])
+    from datetime import datetime,timezone
+    from apex.flow_context import macro_view,asset_view,flow_rows,correlation_rows,rank_label,ROUTES,asset_macro_comment
+    now=datetime.now(timezone.utc)
+    monitor_doc,merr=snapshot("regime_monitor.json")
+    mv=macro_view(intel.get("macro",{}),now)
+    st.subheader("Piyasa stresi ve dolar baskısı")
+    usd=mv["dollar"] or {}
+    def score(v):return fmt(v,0)+"/100" if v is not None else "—"
+    def metric(k,v,stress=False):
+        tone="warn" if v is not None and (v>=80 or not stress and v<=20) else "muted" if v is None else "neutral"
+        return card_html(k,score(v),rank_label(v,stress),tone)
+    cards([metric("ABD finansal stres bağlamı",mv["stress"],True),
+           metric("USD fiyat baskısı",usd.get("pressure")),
+           metric("USD oynaklık stresi",usd.get("stress"),True),
+           card_html("Stres kaynak kapsamı",f"{mv['stress_n']}/3","En az 2 geçerli seri")])
+    st.caption("0–100, kendi geçmişi içindeki yüzdelik konumdur; korku/açgözlülük anketi veya işlem olasılığı değildir. ABD stres bağlamı: mevcut VIX, HY faiz farkı ve NFCI seviye yüzdeliklerinin medyanı (en az iki seri). USD geniş dolar endeksi günlük; saatlik USD ölçümü yok.")
+    if usd: st.caption("USD veri dönemi: "+str(usd.get("period","—"))+" · 5 gözlem değişimi: "+fmt(usd.get("delta")))
+    if not fresh: st.warning("Piyasa özeti eski veya eksik. Yorumlar güncel işlem planı olarak kullanılmamalı.")
+    st.subheader("Varlık bazında rejim ve fiyat baskısı")
+    from apex.flow_ui import regime_matrix, interpretation_cards
+    if merr: st.info("Yeni rejim üretim kaydı bekleniyor. Eski veriden skor üretilmez.")
+    hourly={a:asset_view(monitor_doc.get("hourly",{}).get(a,{}),"1h",now) for a in ASSETS}
+    daily={a:asset_view(monitor_doc.get("daily",{}).get(a,{}),"1d",now) for a in ASSETS}
+    st.markdown(regime_matrix(hourly,daily),unsafe_allow_html=True)
+    st.caption("Saatlik ve günlük ayrı gerçek kapanışlar; stres = 20 getiri standart sapmasının, baskı = son 5 getiri toplam bileşiğinin önceki 100–252 geçerli gözlem içindeki yüzdelik konumu. 80/20 eşikleri betimsel; optimizasyon veya yön önerisi değil.")
+    st.caption("Son rejim kontrolü: "+stamp(monitor_doc.get("observed_at"))+" · Tetikleme: "+str(monitor_doc.get("trigger","—"))+" · Gerçek schedule saat kayıtları (son 48 kayıt): "+str(len(monitor_doc.get("history",[]))))
+    failed=[a for a,r in monitor_doc.get("daily_attempts",{}).items() if r.get("status")!="OBSERVED"]
+    if failed: st.warning("Son günlük kaynak denemesi eksik: "+", ".join(failed)+". Önceki kapanışın zamanı ayrı gösterilir.")
+    a=st.selectbox("Analiz edilecek varlık",list(ASSETS),key="flow_asset")
+    st.subheader(a+" · Otomatik piyasa yorumu")
+    st.caption(ROUTES[a])
+    st.write(asset_macro_comment(intel.get("macro",{}),a,now))
+    for frame,view in [("1h",hourly[a]),("1d",daily[a])]:
+        d=view["data"]
+        with st.container(border=True):
+            st.markdown("**"+("Saatlik" if frame=="1h" else "Günlük")+" rejim · "+label(view["regime"])+"**")
+            cards([metric("Oynaklık stresi",view["stress"],True),metric("Fiyat baskısı",view["pressure"])])
+            if not view["valid"]: st.warning("Kapanış eski, kaynak yok veya zaman damgası doğrulanamadı. Yeni rejim çıkarımı yok.")
+            elif view["stress"] is not None and view["pressure"] is not None:
+                st.write(rank_label(view["stress"],True)+". "+rank_label(view["pressure"])+". Bu iki ölçüm farklıdır; yüksek stres yükseliş sırasında da görülebilir.")
+            else: st.info("Yeterli geçmiş veya kesintisiz saatlik mum yok; skor tamamlanmadı.")
+            st.caption("Kapanış: "+stamp(d.get("last_closed"))+" · "+str(d.get("instrument","—"))+" · "+str(d.get("provider","—")))
+    rows_flow=flow_rows(intel,a,now)
+    if rows_flow:
+        st.subheader("Varlığa özel akış ve pozisyonlanma")
+        st.markdown(interpretation_cards(rows_flow),unsafe_allow_html=True)
+    else: st.info("Bu varlık için doğrudan fon akışı veya pozisyonlanma kaynağı mevcut değil; dolar bağlamı yerine geçmez.")
+    st.subheader("Ekonomik göstergeler — yorum")
+    st.markdown(interpretation_cards(mv["rows"]),unsafe_allow_html=True)
     st.subheader("Varlık korelasyonu")
     correlations=data.get("cross_market",{}).get("pairs",[])
+    selected=st.selectbox("Korelasyon filtresi",["Tümü",*ASSETS],key="corr_asset")
+    rel=correlation_rows(correlations,selected)
+    if rel:
+        st.markdown("**En güçlü gözlenen ilişkiler**")
+        st.markdown(interpretation_cards([{"name":r["pair"],"value":fmt(r["correlation"]),"available":True,
+            "movement":r["relation"],"period":str(r["observations"])+" eşleşen 1h getiri · "+stamp(r["last"]),"comment":r["meaning"]} for r in rel[:7]]),unsafe_allow_html=True)
+    else: st.info("Yeterli eşzamanlı ölçüm yok.")
     cmap={(p["a"],p["b"]):p for p in correlations if p.get("a") in ASSETS and p.get("b") in ASSETS}
     assets=list(ASSETS);zs=[];texts=[]
-    for a in assets:
-        row=[];t=[]
-        for b in assets:
-            p=cmap.get((a,b),cmap.get((b,a),{}));v=number(p.get("correlation"))
-            row.append(v);t.append(f"{v:.2f}" if v is not None else "—")
-        zs.append(row);texts.append(t)
+    for aa in assets:
+        rr=[];t=[]
+        for bb in assets:
+            p=cmap.get((aa,bb),cmap.get((bb,aa),{}));v=number(p.get("correlation"))
+            rr.append(v);t.append(f"{v:.2f}" if v is not None else "—")
+        zs.append(rr);texts.append(t)
     if cmap:
-        fig=go.Figure(go.Heatmap(z=zs,x=assets,y=assets,text=texts,texttemplate="%{text}",zmin=-1,zmax=1,
-            colorscale=[[0,"#c66d8a"],[.5,"#29394e"],[1,"#329d84"]],showscale=False,hoverongaps=False))
-        fig.update_yaxes(autorange="reversed");chart(fig,330)
-    else: st.caption("Eş zamanlı ölçüm yok.")
-    st.caption("Eş zamanlı referans getirileri · −1 ters, +1 aynı yön. Boş hücre ölçüm yok / aynı varlık; pozisyon riski değildir.")
-    details("Akış, COT, zincir, ETF, vadeli ve korelasyon kanıtı",{**{k:intel.get(k,{}) for k in ("flow","positioning","chain","etf_flows","derivatives")},"cross_market":data.get("cross_market",{})})
+        with st.expander("Tüm eşzamanlı korelasyon matrisi",expanded=True):
+            fig=go.Figure(go.Heatmap(z=zs,x=assets,y=assets,text=texts,texttemplate="%{text}",zmin=-1,zmax=1,
+                colorscale=[[0,"#5788c5"],[.5,"#29394e"],[1,"#d4a348"]],showscale=True,colorbar=dict(title="r",tickvals=[-1,0,1]),hoverongaps=False))
+            fig.update_yaxes(autorange="reversed");chart(fig,330)
+    st.caption("Mavi: ters yön · gri: zayıf · sarı: aynı yön. En az 30, en çok 120 eşzamanlı 1h referans getirisi. ±0,75 güçlü izleme eşiği; sabit ilişki, nedensellik veya risk azalması garantisi değil.")
+    if rel:
+        with st.expander("Tüm ilişki gözlemleri ve zamanları"):
+            st.dataframe(pd.DataFrame(rel),hide_index=True,use_container_width=True)
+    details("Ham kaynak ve rejim kanıtı",{"intelligence":intel,"regime":monitor_doc,"cross_market":data.get("cross_market",{})})
 
 elif nav=="Araştırma":
     st.subheader("Tarihsel araştırma kapsamı")
