@@ -67,6 +67,24 @@ class LiquidityTests(unittest.TestCase):
         self.assertEqual(out["ETH"]["status"], "OBSERVED")
         self.assertEqual(out["ETH"]["venues_observed"], 2)
 
+    def test_asset_factors_keep_derivatives_separate_from_spot_liquidity(self):
+        stamp = self.now.isoformat()
+        intel = {"derivatives": {"BTC": {"values": {
+            "funding": {"value": 0.0001, "unit": "per_funding_interval",
+                        "timestamp": stamp, "venue": "binance",
+                        "source": "https://example.com/funding"},
+            "open_interest": {"value": 123.0, "unit": "base_asset",
+                              "timestamp": stamp, "venue": "okx",
+                              "source": "https://example.com/oi"},
+        }}}}
+        rows = asset_factors(intel, "BTC", self.now)
+        funding = next(row for row in rows if row["factor"].startswith("Perpetual fonlama"))
+        oi = next(row for row in rows if row["factor"].startswith("Perpetual açık"))
+        self.assertIn("0.0100%", funding["observation"])
+        self.assertEqual(funding["status"], "Perpetual · türev")
+        self.assertIn("123.0000 BTC", oi["observation"])
+        self.assertIn("long/short yönünü", oi["interpretation"])
+
     def test_asset_factors_expose_fresh_book_evidence_only(self):
         book = measure_book(
             "BTC", "okx", "BTC-USDT", self.asks, self.bids,
