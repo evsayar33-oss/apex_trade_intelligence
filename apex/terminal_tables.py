@@ -1,0 +1,50 @@
+"""Presentation of dated evidence; never infer importance or provider health."""
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
+from .dashboard import timestamp, safe_url
+
+def event_rows(events,news,zone,reference=None):
+    ref=(reference or datetime.now(timezone.utc)).astimezone(ZoneInfo(zone))
+    result=[]
+    for kind,records,key in (("Takvim",events,"release_at"),("Haber",news,"published_at")):
+        for x in records:
+            dt=timestamp(x.get(key));local=dt.astimezone(ZoneInfo(zone)) if dt else None
+            delta=(local-ref).total_seconds() if local else None
+            if kind=="Haber": alert="Yayımlandı" if delta is not None and delta<=0 else "Saat belirsiz"
+            elif delta is None: alert="Saat belirsiz"
+            elif abs(delta)<=3600: alert="⚠ ±1 saat"
+            elif delta<0: alert="Geçti"
+            elif local.date()==ref.date(): alert="Bugün"
+            else: alert="Yaklaşan"
+            if kind=="Takvim" and "EXPECTED" in str(x.get("basis","")): alert+=" · teyit gerekli"
+            result.append({"Gün":local.strftime("%Y-%m-%d") if local else "Bilinmiyor",
+                           "Saat":local.strftime("%H:%M") if local else "—","Tür":kind,"Uyarı":alert,
+                           "Varlık":" · ".join(x.get("assets",[])) or "—",
+                           "Olay / haber":x.get("title") or x.get("event") or "—","Kaynak":safe_url(x.get("source"))})
+    return sorted(result,key=lambda r:(r["Gün"],r["Saat"],r["Tür"]))
+
+def evidence_errors(data,research,archive,ops,read_errors):
+    found=[]
+    def add(source,message):
+        if message: found.append({"Bileşen":source,"Kanıt":str(message)[:500]})
+    for k,v in read_errors.items(): add(k,v)
+    for k,v in (data.get("intelligence",{}).get("errors") or {}).items(): add("Makro / "+k,v)
+    for a in data.get("assets",[]):
+        name=a.get("asset","—")
+        for e in a.get("data",{}).get("errors",[]): add(name+" / sağlayıcı",e)
+        if a.get("decision",{}).get("status")=="DATA_UNAVAILABLE": add(name+" / piyasa",a.get("decision",{}).get("blockers"))
+    for name,v in ops.get("modes",{}).items():
+        if v.get("status") not in ("OBSERVED","SUCCESS"): add("Operasyon / "+name,v.get("status"))
+    for item in research.get("outcomes",[]):
+        if item.get("status") not in ("MEASURED","OBSERVED","SUCCESS"): add("Araştırma / "+str(item.get("asset"))+" "+str(item.get("frame")),item.get("error") or item.get("status"))
+    if archive.get("status") not in (None,"OBSERVED","SUCCESS","MEASURED"): add("Arşiv / "+str(archive.get("key","—")),archive.get("error") or archive.get("status"))
+    for key in ("calendar","consensus","flow","chain","derivatives","official","etf_flows","positioning"):
+        val=data.get("intelligence",{}).get(key,{})
+        if isinstance(val,dict):
+            if val.get("status") in ("PARTIAL","UNAVAILABLE","UNVERIFIED"): add(key,val.get("status"))
+            if val.get("errors"): add(key,val["errors"])
+            for sub,item in val.items():
+                if isinstance(item,dict):
+                    if item.get("errors"): add(key+" / "+sub,item["errors"])
+                    if item.get("status") in ("PARTIAL","UNAVAILABLE","UNVERIFIED","UNAVAILABLE_OR_INVALID"): add(key+" / "+sub,item.get("reason") or item["status"])
+    return list({(x["Bileşen"],x["Kanıt"]):x for x in found}.values())

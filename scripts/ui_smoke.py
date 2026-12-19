@@ -22,6 +22,18 @@ with patch("urllib.request.urlopen",side_effect=fake_urlopen):
     assert any("Bağımsız onay" in m.value for m in at.markdown)
     for page in ("Varlık grafiği","Plan ve risk","Makro / haber","Akış ve korelasyon","Araştırma","Sistem"):
         at.selectbox(key="nav").select(page).run();check(at)
+        if page=="Plan ve risk":
+            def set_num(name,value):
+                next(x for x in at.number_input if x.label==name).set_value(value)
+            set_num("Mevcut equity (açık K/Z dahil)",100000.)
+            set_num("İşlem risk bütçesi (%)",1.)
+            next(x for x in at.button if x.label=="Hesapla").click().run();check(at)
+            assert any("Üst miktar sınırı" in m.value for m in at.markdown)
+            at.radio(key="calc_mode").set_value("Fon / challenge").run();check(at)
+            for name,value in [("Mevcut equity (açık K/Z dahil)",100000.),("İşlem risk bütçesi (%)",1.),("Başlangıç fon büyüklüğü",100000.),("Mevcut bakiye (kapanmış sonuçlar)",100000.),("Firmanın gün başı referans bakiyesi / equity",100000.),("Azami günlük zarar (boş = kural yok)",5000.),("Azami toplam zarar",10000.),("Kâr hedefi (başlangıca ek)",10000.)]:
+                set_num(name,value)
+            next(x for x in at.button if x.label=="Hesapla").click().run();check(at)
+            assert any("Kalan net kâr" in m.value for m in at.markdown)
         if page=="Araştırma":
             at.selectbox(key="research_frame").select("1h").run();check(at)
         print("PASS:",page)
