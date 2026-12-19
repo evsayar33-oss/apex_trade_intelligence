@@ -5,6 +5,7 @@ import pandas as pd
 from .outlook import VERSION,event_context,consensus_context
 from .flow_context import asset_view,valid_time
 from .dashboard import fmt,number,stamp,label
+from .asset_intelligence import asset_factors
 
 DIRECTIONS={"up":("↑ Yükseliş","#5ce1b3"),"down":("↓ Düşüş","#ff8493"),"neutral":("↔ Nötr","#f6cb73"),"unknown":("Belirsiz","#a7b9cd")}
 LEVELS={"very_low":"Çok zayıf","low":"Zayıf","normal":"Normal","high":"Güçlü","very_high":"Çok güçlü"}
@@ -25,7 +26,7 @@ def matrix(rows,frame):
         level=LEVELS.get(f.get("move_level"),"Veri yok")
         expected=fmt(f.get("median_pct"),2)+"%" if f else "—"
         parts.append(f'<tr><th scope="row">{esc(asset)}</th><td><strong style="color:{color}">{esc(name)}</strong></td><td><strong style="color:#b5c8e8">{esc(level)}</strong><small>{esc(expected)}</small></td></tr>')
-    return '<table class="apex-matrix" style="font-size:.86rem"><thead><tr><th>Varlık</th><th>Yön hipotezi</th><th>Hareket · %</th></tr></thead><tbody>'+"".join(parts)+'</tbody></table>'
+    return '<table class="apex-matrix" style="font-size:.86rem"><thead><tr><th>Varlık</th><th>Yön hipotezi</th><th>Hareket gücü · medyan %</th></tr></thead><tbody>'+"".join(parts)+'</tbody></table>'
 
 def render(st,monitor,intel,assets,now):
     st.subheader("Hareket beklentisi")
@@ -81,4 +82,15 @@ def render(st,monitor,intel,assets,now):
             st.caption(str(d.get("instrument","—"))+" · "+str(d.get("provider","—"))+" · "+stamp(d.get("last_closed")))
             st.markdown(interpretation_cards(flow_rows(intel,asset,now)),unsafe_allow_html=True)
     else:st.caption("USD kaynağı: FRED DTWEXBGS · "+str(dollar.get("period","—"))+" · güncel vintage; işlem kotasyonu değil.")
+    st.subheader(asset+" · Varlığa özel faktör ve likidite kanıtı")
+    factor_rows=asset_factors(intel,asset,now,record if asset!="USD" else None)
+    if factor_rows:
+        st.dataframe(pd.DataFrame([{"Faktör":x["factor"],"Gözlem":x["observation"],
+            "Değişim / kapsam":x["change"],"Tarih":x["period"],"Durum":x["status"],
+            "Yorum":x["interpretation"],"Kaynak":x.get("source")} for x in factor_rows]),
+            hide_index=True,use_container_width=True,
+            column_config={"Kaynak":st.column_config.LinkColumn("Kaynak",display_text="Aç")})
+    else:
+        st.info("Bu varlık için taze ve doğrulanabilir ek faktör kaydı bulunmuyor. Likidite derinliği veya emir defteri verisi yoksa tahmin edilmez.")
+    st.caption("Likidite kapsamı: spread, emir defteri derinliği, alış-satış dengesizliği, işlem hacmi ve tahmini slippage yalnız kaynakta gerçekten ölçülmüşse gösterilir. Şu an bu tabloda yalnız mevcut kayıtlardaki doğrulanabilir faktörler yer alır.")
     return asset
