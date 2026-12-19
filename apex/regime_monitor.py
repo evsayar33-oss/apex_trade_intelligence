@@ -84,11 +84,18 @@ def cycle(root,observations,now=None,fetcher=fetch,budget=None):
         )
         # One-time repair: older successful daily records predate the outlook field.
         # Bypass the six-hour source throttle once, then mark the schema repair attempt.
-        repair_missing_outlook=(
-            prev.get("day")==day and
+        legacy_observed_without_outlook=(
             prev.get("status")=="OBSERVED" and
             prior_daily.get("status")=="OBSERVED" and
-            not has_current_outlook_schema and
+            not has_current_outlook_schema
+        )
+        budget_deferred_daily_fetch=(
+            prev.get("status")=="UNAVAILABLE" and
+            "request budget" in str(prev.get("reason","")).lower()
+        )
+        repair_missing_outlook=(
+            prev.get("day")==day and
+            (legacy_observed_without_outlook or budget_deferred_daily_fetch) and
             prev.get("outlook_repair_version")!=OUTLOOK_VERSION
         )
         should_wait=(
