@@ -1,7 +1,22 @@
 """Streamlit-only manual calculator; calculations remain in fund_risk."""
 import streamlit as st
+import plotly.graph_objects as go
 from .fund_risk import Trade, Fund, calculate
 from .dashboard import fmt, card_html, number
+
+def scenario_chart(title, entries, key):
+    values=[(label, number(v)) for label,v in entries if number(v) is not None]
+    if not values:return
+    st.markdown("**"+title+"**")
+    fig=go.Figure(go.Bar(x=[v for _,v in values],y=[k for k,_ in values],orientation="h",
+        marker_color=["#f28a98" if v<0 else "#75d5bb" for _,v in values],
+        text=[fmt(v) for _,v in values],textposition="auto",
+        hovertemplate="%{y}: %{x:,.2f}<extra></extra>"))
+    fig.update_layout(template="plotly_dark",paper_bgcolor="#111e2f",plot_bgcolor="#111e2f",
+        margin=dict(l=12,r=12,t=8,b=10),height=170+max(0,len(values)-2)*34,showlegend=False)
+    fig.update_xaxes(title="Hesap parası",zeroline=True,zerolinecolor="#a4b9ce")
+    fig.update_yaxes(autorange="reversed",automargin=True)
+    st.plotly_chart(fig,use_container_width=True,theme=None,key=key,config={"displayModeBar":False,"responsive":True})
 
 def render(a,plan,default_cost,cards):
     mode=st.radio("Hesap türü",["Kişisel sermaye","Fon / challenge"],horizontal=True,key="calc_mode")
@@ -100,6 +115,10 @@ def render(a,plan,default_cost,cards):
            card_html("Net R:R",fmt(r["net_rr"]),"Başabaş: "+fmt(r["break_even_pct"])+"%"),
            card_html("Risk için kalan",fmt(r["available"]),"Açık risk ve tampon düşülmüş"),
            card_html("İşlem başına beklenti",fmt(r["expected"]),"Varsayımsal kazanma oranı")])
+    scenario_chart("SL ve TP senaryoları", [("SL net",-r["loss"]),("TP net",r["win"])],"risk_scenario_"+a+str(fund))
+    available=number(r["available"])
+    if available is not None and available>0:
+        st.progress(min(1.,max(0.,r["loss"]/available)),text="Hesaplanan SL / kullanılabilir risk: "+fmt(r["loss"]/available*100)+"%")
     if fund:
         st.markdown("**Limitler ve hedef senaryosu**")
         cards([card_html("Günlük zarar tabanı",fmt(r["daily_floor"]),"Kalan: "+fmt(r["daily_room"])),
@@ -115,6 +134,7 @@ def render(a,plan,default_cost,cards):
                card_html("Kalan asgari gün / işlem",f"{r['min_days_left']} / {r['min_trades_left']}"),
                card_html("En iyi gün payı",fmt(r["best_share_pct"])+"%","Mevcut kapanmış kâr"),
                card_html("Kalan kârlı gün",r["profitable_days_left"],"Sıfırdan kârlı gün başına ideal TP: "+fmt(r["wins_per_profitable_day"],0))])
+        scenario_chart("Kalan zarar limitleri (hesaplanan)",[("Günlük",r["daily_room"]),("Toplam",r["total_room"])],"fund_room_"+a)
         if r["capacity_conflict"]: st.warning("Girilen süre / işlem kapasitesi, bu sabit miktar senaryosunun alt sınırını karşılamıyor.")
         st.caption("Yeni zirve, reset, yeni en iyi gün ve değişen işlem miktarı sonucu değiştirir. Azami toplam işlem sayısı ancak firmanın süre veya işlem sınırı girilirse belirlenebilir. Bu hesap geçiş garantisi değildir.")
     st.caption("Gap, spread, kayma, funding, döviz dönüşümü ve teminat gereksinimi gerçek kaybı değiştirebilir. Çarpan ve lot adımı broker enstrümanıyla eşleşmeli.")

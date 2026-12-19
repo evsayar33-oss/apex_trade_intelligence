@@ -7,6 +7,7 @@ import plotly.graph_objects as go
 from apex.config import ASSETS, GATE
 from apex.risk import position_size
 from apex.data import Budget, fetch
+from apex.terminal_visuals import CSS, density_html, day_summary, event_html, local_date, asset_matrix_html
 from apex.dashboard import (ASSET_NAMES, FRAMES_ORDER, age_minutes, asset_card, card_html,
                             coverage_matrix, fraction, fmt, label, measured_pairs, number,
                             safe_url, stamp, status_for)
@@ -39,6 +40,8 @@ h2{font-size:1.3rem!important}.apex-card{padding:10px}.apex-grid{gap:7px}
 [data-testid="stMetricValue"]{font-size:1.3rem}}
 @media(max-width:340px){.apex-grid,.apex-grid.assets{grid-template-columns:1fr}}
 </style>""",unsafe_allow_html=True)
+
+st.markdown("<style>"+CSS+"</style>",unsafe_allow_html=True)
 
 BASE="https://raw.githubusercontent.com/evsayar33-oss/apex_trade_intelligence/state"
 REPO="https://github.com/evsayar33-oss/apex_trade_intelligence"
@@ -84,7 +87,7 @@ def source_link(url,label_text="Kaynak"):
         st.markdown(f"[{label_text}]({u})")
 
 def chart(fig,height=300,key=None):
-    fig.update_layout(template="plotly_dark",paper_bgcolor="#142135",plot_bgcolor="#142135",
+    fig.update_layout(template="plotly_dark",paper_bgcolor="#111e2f",plot_bgcolor="#111e2f",
                       font=dict(color="#c4d2e3",size=12),height=height,autosize=True,
                       margin=dict(l=12,r=12,t=18,b=12),showlegend=False)
     fig.update_xaxes(gridcolor="#29394e",automargin=True)
@@ -133,8 +136,7 @@ monitor=data.get("forward_monitor",{})
 intel=data.get("intelligence",{})
 health=data.get("health",{})
 approvals=sum(r.get("approval") is True for r in monitor.values())
-st.title("APEX Trade Intelligence")
-st.caption("7 piyasa · Manuel karar desteği · Otomatik emir yok")
+st.markdown('<header class="apex-brand"><div class="apex-brandmark">A</div><div><div class="apex-brand-name">APEX Trade Intelligence</div><div class="apex-brand-detail">7 piyasa · Manuel karar desteği · Otomatik emir yok</div></div></header>',unsafe_allow_html=True)
 nav=st.selectbox("Sayfa",PAGES,key="nav")
 if st.button("↻ Verileri yenile",use_container_width=True):
     snapshot.clear();chart_data.clear();st.session_state.pop("loaded_chart",None);st.rerun()
@@ -148,6 +150,7 @@ if nav=="Piyasa":
            card_html("Ölçülen gruplar",f"{measured}/49" if cells else "—","Tekil varlık × vade"),
            card_html("İleri test",len(monitor) if data else "—","Dondurulmuş kayıt"),
            card_html("Bağımsız onay",approvals if data else "—","Araştırma kaydı", "amber" if not approvals else "neutral")])
+    if cells: st.progress(measured/49,text=f"Ölçülen varlık / vade grupları: {measured} / 49 · kabul değil")
     st.subheader("Piyasa özeti")
     cards([asset_card(a,rows.get(a,{}),fresh) for a in ASSETS],assets=True)
     st.caption("Fiyatlar kaynak enstrümanına aittir; vadeli/ETF referansları gerçek icra kontratı değildir. 5 mum getirisi, işlem önerisi değildir.")
@@ -234,18 +237,10 @@ elif nav=="Plan ve risk":
     forward_panel(monitor)
 
 elif nav=="Makro / haber":
-    st.subheader("Ekonomik göstergeler")
-    macro=intel.get("macro",{})
-    macro_names={"DGS2":"ABD 2 yıl faiz","DFII10":"ABD 10 yıl reel faiz","DTWEXBGS":"Geniş dolar endeksi","BAMLH0A0HYM2":"HY kredi farkı","NFCI":"Finansal koşullar","VIXCLS":"VIX","UST_10Y":"ABD 10 yıl faiz","UST_2Y":"ABD 2 yıl faiz"}
-    cards([card_html(macro_names.get(k,v.get("label",k)),fmt(v.get("value")),str(v.get("period","—"))+" · kaynak birimi") for k,v in macro.items()])
-    official=intel.get("official",{})
-    st.subheader("Resmî açıklamalar / model tahmini")
-    names={"CPIAUCSL":"TÜFE endeksi","PCEPI":"PCE endeksi","PAYEMS":"Tarım dışı istihdam (bin)","GDPNOW":"GDPNow model tahmini","WCESTUS1":"Petrol stokları"}
-    cards([card_html(names.get(k,k),fmt(v.get("value")),str(v.get("period","—"))+" · "+label(v.get("status"))) for k,v in official.items()])
     consensus=intel.get("consensus",{});cal=intel.get("calendar",{})
     st.subheader("Ekonomik takvim")
     st.caption("Takvim: "+label(cal.get("status"))+" · Beklentiler: "+label(consensus.get("status"))+" · Saatler aşağıda seçilen saat diliminde")
-    from apex.terminal_tables import calendar_tables, calendar_counts
+    from apex.terminal_tables import calendar_tables
     zone=st.selectbox("Saat dilimi",["Europe/Nicosia","Europe/Istanbul","UTC","America/New_York"])
     events=cal.get("events",[])
     news=intel.get("news",[])
@@ -255,12 +250,40 @@ elif nav=="Makro / haber":
     if cal.get("status")!="VERIFIED": st.warning("Takvim kaynak kapsamı eksik veya doğrulanmadı. Kayıt yok = veri setinde kayıt yok; olay olmadığı anlamına gelmez.")
     if not fresh: st.warning("Piyasa snapshot'ı eski veya eksik; takvim ve haber güncelliği garanti edilmez.")
     st.subheader("16 günlük olay yoğunluğu")
-    heat=go.Figure(go.Heatmap(z=calendar_counts(days,tables),x=[d[5:] for d in days],
-        y=list(tables),colorscale=[[0,"#26384c"],[1,"#e8b458"]],showscale=True,
-        colorbar=dict(title="Olay"),hovertemplate="%{y} · %{x}: %{z} planlı olay<extra></extra>"))
-    heat.update_yaxes(autorange="reversed")
-    chart(heat,300,key="calendar_density")
-    st.caption("Sayı, takvimdeki bilinen olayları gösterir; 0 güvenli işlem zamanı değildir. USD bağlantıları varlıklarda da görünür.")
+    scope=st.selectbox("Yoğunluk haritası — varlık",list(tables),key="density_asset")
+    chosen=st.selectbox("Gün filtresi",["Tüm 16 gün",*days],key="calendar_day",
+                        format_func=lambda d:local_date(d,True) if d in days else d)
+    complete=cal.get("status")=="VERIFIED" and fresh
+    st.markdown(density_html(day_summary(days,tables[scope],complete),chosen),unsafe_allow_html=True)
+    st.markdown('<div class="asset-chips"><span class="asset-chip high">Yüksek</span><span class="asset-chip mid">Orta</span><span class="asset-chip indirect">Dolaylı</span><span class="asset-chip unknown">Belirsiz</span></div>',unsafe_allow_html=True)
+    st.caption("Renk = planlı olayın kurala dayalı izleme önceliği; sayı = bilinen olay/haber. Boş gün güvenli işlem anlamına gelmez. Haber sayısı renge dahil değil.")
+    with st.expander("Tüm varlıklar — 16 günlük etki matrisi",expanded=True):
+        st.markdown(asset_matrix_html(days,tables,complete),unsafe_allow_html=True)
+        st.caption("Y: yüksek · O: orta · D: dolaylı · ?: belirsiz veya kapsam eksik · —: kayıt yok. Küçük sayı planlı olay adedidir.")
+    with st.expander("Etki sınıflandırması nasıl çalışır?"):
+        st.write("Yüksek/orta: belirli makro açıklama ailesi için önceden belirlenmiş izleme kategorisi. Dolaylı: ikincil aktarım kanalı. Belirsiz: etki gücü için kural yok. Ölçülmüş fiyat etkisi veya yön tahmini değildir; önem piyasa rejimine göre değişebilir.")
+        source_link("https://www.federalreserve.gov/newsevents/speech/jefferson20231009a.htm","Fed · finansal koşullar ve aktarım")
+        source_link("https://www.eia.gov/finance/markets/crudeoil/balance.php","EIA · petrol arzı ve stoklar")
+    st.subheader("USD — Dolar takvimi ve haberleri")
+    mode=st.radio("Görüntüle",["Tümü","Takvim","Haber"],horizontal=True,key="event_kind")
+    def display_calendar(key):
+        raw=tables[key]
+        filtered=[r for r in raw if (chosen=="Tüm 16 gün" or r["Gün"]==chosen) and (mode=="Tümü" or r["Tür"]==mode)]
+        rendered=event_html(filtered)
+        if rendered: st.markdown(rendered,unsafe_allow_html=True)
+        else: st.info("Seçilen görünümde kayıt yok. Kaynak kapsamı eksik olabilir; gelecekte yayımlanacak haber bilinemez.")
+        with st.expander("Tablo / kaynak kanıtları"):
+            df=pd.DataFrame(raw)
+            cols=["Gün","Saat","Tür","Olay / haber","Uyarı","Etki önceliği","Öncelikli kanallar","Diğer bağlantılar","Etki gerekçesi","Etki kanalı","Kaynak"]
+            st.dataframe(df.reindex(columns=cols),hide_index=True,use_container_width=True,height=400,
+                         column_config={"Kaynak":st.column_config.LinkColumn("Kaynak",display_text="Aç")})
+    display_calendar("USD")
+    st.subheader("Varlığa özel takvim ve haberler")
+    target=st.selectbox("Varlık takvimi",list(ASSETS)+["Tümü"],key="event_asset",format_func=lambda x:x+" · "+ASSET_NAMES[x] if x in ASSETS else "Tümü")
+    for a in (list(ASSETS) if target=="Tümü" else [target]):
+        st.markdown("**"+a+" · "+ASSET_NAMES[a]+"**")
+        display_calendar(a)
+    if excluded: st.caption(f"İlişkisi açıkça sınıflandırılmayan {excluded} kayıt tabloya alınmadı; ham kanıtta görülebilir.")
     st.subheader("Doğrulanmış açıklama beklentileri")
     expectations=[{"Dönem":v.get("period"),"Açıklama UTC":v.get("release_at"),"Beklenti (%)":v.get("expected"),
                    "Önceki (%)":v.get("previous"),"İlk gözlem":v.get("observed_at"),
@@ -274,22 +297,6 @@ elif nav=="Makro / haber":
         cards([card_html("CPI beklenti",fmt(surprise.get("expected"))+"%"),card_html("Gerçekleşen",fmt(surprise.get("actual"))+"%"),
                card_html("Fark",fmt(surprise.get("difference"))+" puan")])
     st.caption("Beklenti desteği şu anda yalnızca kimliği eşleşen aylık CPI verileri için geçerlidir; fiyat yönü tahmini değildir.")
-    def display_calendar(key):
-        rows=tables[key]
-        df=pd.DataFrame(rows)
-        st.dataframe(df[["Gün","Saat","Olay / haber","Uyarı","Tür","Etki kanalı","Kaynak"]],hide_index=True,use_container_width=True,
-            height=510,column_config={"Gün":st.column_config.TextColumn("Gün",width="small"),"Saat":st.column_config.TextColumn("Saat",width="small"),"Kaynak":st.column_config.LinkColumn("Kaynak",display_text="Aç"),
-                                      "Olay / haber":st.column_config.TextColumn("Olay / haber",width="medium"),
-                                      "Etki kanalı":st.column_config.TextColumn("Etki kanalı",width="medium")})
-        st.caption("±1 saat uyarısı zaman penceresidir; gerçekleşme veya fiyat yönü kanıtı değildir.")
-    st.subheader("USD — Dolar takvimi ve haberleri")
-    display_calendar("USD")
-    st.subheader("Varlığa özel takvim ve haberler")
-    target=st.selectbox("Varlık takvimi",list(ASSETS)+["Tümü"],key="event_asset",format_func=lambda x:x+" · "+ASSET_NAMES[x] if x in ASSETS else "Tümü")
-    for a in (list(ASSETS) if target=="Tümü" else [target]):
-        st.markdown("**"+a+" · "+ASSET_NAMES[a]+"**")
-        display_calendar(a)
-    if excluded: st.caption(f"İlişkisi açıkça sınıflandırılmayan {excluded} kayıt tabloya alınmadı; ham kanıtta görülebilir.")
     st.subheader("İleriye dönük olay hafızası")
     study,sx=snapshot("event_study.json")
     if sx or not study:
@@ -313,6 +320,14 @@ elif nav=="Makro / haber":
             with st.expander("Son olay gözlemleri ve eksik pencere kanıtları"):
                 st.dataframe(pd.DataFrame(study["recent"]),hide_index=True,use_container_width=True)
     st.caption("En az 30 ayrı olay günü olmadan dağılım yok. Ham fiyat değişimi nedensel haber etkisi veya strateji getirisi değildir. Referans fiyatlar işlem yapılabilir fiyat sayılmaz.")
+    st.subheader("Ekonomik göstergeler")
+    macro=intel.get("macro",{})
+    macro_names={"DGS2":"ABD 2 yıl faiz","DFII10":"ABD 10 yıl reel faiz","DTWEXBGS":"Geniş dolar endeksi","BAMLH0A0HYM2":"HY kredi farkı","NFCI":"Finansal koşullar","VIXCLS":"VIX","UST_10Y":"ABD 10 yıl faiz","UST_2Y":"ABD 2 yıl faiz"}
+    cards([card_html(macro_names.get(k,v.get("label",k)),fmt(v.get("value")),str(v.get("period","—"))+" · kaynak birimi") for k,v in macro.items()])
+    official=intel.get("official",{})
+    st.subheader("Resmî açıklamalar / model tahmini")
+    names={"CPIAUCSL":"TÜFE endeksi","PCEPI":"PCE endeksi","PAYEMS":"Tarım dışı istihdam (bin)","GDPNOW":"GDPNow model tahmini","WCESTUS1":"Petrol stokları"}
+    cards([card_html(names.get(k,k),fmt(v.get("value")),str(v.get("period","—"))+" · "+label(v.get("status"))) for k,v in official.items()])
     details("Makro, resmî açıklama, beklenti ve takvim kanıtı",{"macro":macro,"official":official,"consensus":consensus,"calendar":cal,"news":news})
 
 elif nav=="Akış ve korelasyon":
@@ -353,6 +368,7 @@ elif nav=="Araştırma":
     cards([card_html("Ölçülmüş grup",f"{measured}/49" if cells else "—","Tekil varlık × vade"),
            card_html("Ölçülen deneme",fmt(sum(number(c.get("measured")) or 0 for c in cells.values()),0) if cells else "—","Kabul sayısı değil"),
            card_html("Kaynak hücresi",len(cells) if cells else "—","Birden çok kaynak olabilir")])
+    if cells: st.progress(measured/49,text=f"Araştırma ölçüm kapsamı: {measured}/49 · kabul değil")
     st.caption("Araştırma kaydı: "+stamp(research.get("observed_at"))+" · Ölçüm, tarihsel yeterlilik veya bağımsız onay değildir.")
     fig=go.Figure(go.Heatmap(z=matrix,x=list(FRAMES_ORDER),y=list(ASSETS),zmin=0,zmax=2,
         colorscale=[[0,"#25364a"],[.249,"#25364a"],[.25,"#b58a44"],[.749,"#b58a44"],[.75,"#329d84"],[1,"#329d84"]],

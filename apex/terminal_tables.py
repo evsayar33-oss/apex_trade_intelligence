@@ -117,17 +117,19 @@ def calendar_tables(events,news,zone,reference=None):
             if not usd and not direct:
                 excluded+=1
                 continue
+            from .terminal_visuals import impact_profile
+            profile=impact_profile(record,kind,usd,direct)
             identity=(kind,dt.isoformat(),str(record.get("event","")),str(record.get("title","")),str(record.get("period","")))
             if usd and identity not in seen["USD"]:
                 seen["USD"].add(identity)
-                output["USD"].append({**row,"Etki kanalı":"USD / ABD makro"})
+                output["USD"].append({**row,**profile,"Etki önceliği":profile["Etki öncelikleri"].get("USD","Belirsiz"),"Etki kanalı":"USD / ABD makro"})
             for a in ASSETS:
                 if a not in direct and not usd: continue
                 if identity in seen[a]: continue
                 seen[a].add(identity)
                 channel="Kaynak / varlık bağlantısı" if a in direct else ""
                 if usd: channel=(channel+" · " if channel else "")+USD_CHANNELS[a]
-                output[a].append({**row,"Etki kanalı":channel,"Uyarı":("⚠ USD bağlantısı · " if usd else "")+row["Uyarı"]})
+                output[a].append({**row,**profile,"Etki önceliği":profile["Etki öncelikleri"].get(a,"Belirsiz"),"Etki kanalı":channel,"Uyarı":("⚠ USD bağlantısı · " if usd else "")+row["Uyarı"]})
     for key,rows in output.items():
         existing={row["Gün"] for row in rows}
         rows.extend({"Gün":day,"Saat":"—","Tür":"—","Uyarı":"Kayıt yok","Varlık":"—","Olay / haber":"—","Kaynak":None,"Etki kanalı":"—"} for day in days if day not in existing)
