@@ -51,14 +51,21 @@ def check():
                 page.screenshot(path=str(out/f"synthetic-home-{width}.png"),full_page=True)
                 # Selectbox is the first navigation control; use accessible options.
                 if width==390:
-                    for name,heading in [("Akış ve korelasyon","Varlık korelasyonu"),("Araştırma","Tarihsel araştırma kapsamı"),("Makro / haber","Ekonomik takvim"),("Sistem","GitHub Actions — son 30 çalışma"),("Plan ve risk","Manuel risk hesabı")]:
+                    for name,heading in [("Akış ve korelasyon","Hareket beklentisi"),("Araştırma","Tarihsel araştırma kapsamı"),("Makro / haber","Ekonomik takvim"),("Sistem","GitHub Actions — son 30 çalışma"),("Plan ve risk","Manuel risk hesabı")]:
                         page.get_by_role("combobox").first.click()
                         page.get_by_role("option",name=name,exact=True).click()
                         page.get_by_text(heading,exact=True).wait_for(timeout=30000)
                         assert page.locator("[data-testid=stException]").count()==0
                         if name=="Akış ve korelasyon":
+                            page.get_by_role("tab",name="Akış",exact=True).click()
                             page.get_by_text("Hareket beklentisi",exact=True).wait_for(timeout=30000)
+                            assert page.locator(".apex-matrix").count()>=1
                             page.screenshot(path=str(out/"synthetic-mobile-flow.png"),full_page=True)
+                            page.get_by_role("tab",name="Korelasyon",exact=True).click()
+                            page.get_by_text("Varlık korelasyonu",exact=True).wait_for(timeout=30000)
+                            page.get_by_text("Hareket beklentisi",exact=True).wait_for(timeout=30000)
+                            assert page.locator(".apex-matrix").count()>=2
+                            page.screenshot(path=str(out/"synthetic-mobile-correlation.png"),full_page=True)
                         if name=="Makro / haber":
                             page.get_by_text("USD — Dolar takvimi ve haberleri",exact=True).wait_for(timeout=30000)
                             page.get_by_text("Varlığa özel takvim ve haberler",exact=True).wait_for(timeout=30000)
