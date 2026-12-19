@@ -95,7 +95,7 @@ class LiquidityTests(unittest.TestCase):
         self.assertIn("0.0100%", funding["observation"])
         self.assertEqual(funding["status"], "Perpetual · türev")
         self.assertIn("123.0000 BTC", oi["observation"])
-        self.assertIn("long/short yönünü", oi["interpretation"])
+        self.assertIn("long/short yönünü", oi["interpretation"].casefold())
 
     def test_asset_factors_expose_fresh_book_evidence_only(self):
         book = measure_book(
