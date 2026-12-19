@@ -9,6 +9,8 @@ from .data import Budget, fetch, Unavailable, now_utc
 from .state import read, atomic, append_receipt
 from .outlook import VERSION as OUTLOOK_VERSION
 
+DAILY_BUDGET_VERSION = "isolated-daily-budget-v1"
+
 def percentile(series, minimum=100, maximum=252):
     s=pd.Series(series,dtype=float)
     if s.empty or not math.isfinite(s.iloc[-1]):return None
@@ -91,10 +93,18 @@ def cycle(root,observations,now=None,fetcher=fetch,budget=None):
             prior_daily.get("status")=="OBSERVED" and
             not has_current_outlook_schema
         )
-        budget_deferred_daily_fetch=(
+        budget_failure=(
             prev.get("status")=="UNAVAILABLE" and
-            "request budget" in str(prev.get("reason","")).lower() and
-            count<3 and last is not None and
+            "request budget" in str(prev.get("reason","")).lower()
+        )
+        # One-time migration retry for failures recorded before daily budgets
+        # were isolated per asset. It bypasses the old shared-budget cooldown.
+        budget_policy_migration=(
+            prev.get("day")==day and budget_failure and count<3 and
+            prev.get("daily_budget_version")!=DAILY_BUDGET_VERSION
+        )
+        budget_deferred_daily_fetch=(
+            budget_failure and count<3 and last is not None and
             now-last>=pd.Timedelta(hours=6)
         )
         repair_missing_outlook=(
@@ -102,6 +112,7 @@ def cycle(root,observations,now=None,fetcher=fetch,budget=None):
             (
                 (legacy_observed_without_outlook and prev.get("outlook_repair_version")!=OUTLOOK_VERSION)
                 or budget_deferred_daily_fetch
+                or budget_policy_migration
             )
         )
         should_wait=(
@@ -109,7 +120,8 @@ def cycle(root,observations,now=None,fetcher=fetch,budget=None):
             count>=2 or last is None or now-last<pd.Timedelta(hours=6)
         )
         if count and should_wait and not repair_missing_outlook:continue
-        row={"day":day,"at":now.isoformat(),"count":count+1}
+        row={"day":day,"at":now.isoformat(),"count":count+1,
+             "daily_budget_version":DAILY_BUDGET_VERSION}
         request_budget=shared_budget if shared_budget is not None else Budget(max_requests=10,seconds=25)
         try:
             obs=fetcher(a,"1d",request_budget,now)
