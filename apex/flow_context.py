@@ -111,7 +111,11 @@ def correlation_rows(pairs,asset="Tümü"):
         if a not in ASSETS or b not in ASSETS or a==b or v is None or abs(v)>1 or n is None or n<30 or asset not in ("Tümü",a,b):continue
         relation="Güçlü aynı yön" if v>=.75 else "Güçlü ters yön" if v<=-.75 else "Orta aynı yön" if v>=.4 else "Orta ters yön" if v<=-.4 else "Zayıf ilişki"
         meaning="Aynı yönlü pozisyonlar risk yoğunlaştırabilir." if v>=.75 else "Ters yönlü pozisyonlar risk yoğunlaştırabilir." if v<=-.75 else "Ölçülen dönemde daha sınırlı ilişki; çeşitlendirme garantisi değil."
-        result.append({"pair":a+" / "+b,"correlation":v,"observations":int(n),"relation":relation,"meaning":meaning,"last":p.get("last_aligned")})
+        result.append({"pair":a+" / "+b,"correlation":v,"spearman":number(p.get("spearman")),
+            "downside_correlation":number(p.get("downside_correlation")),"rolling":p.get("rolling") or {},
+            "lag_diagnostics":p.get("lag_diagnostics") or [],"observations":int(n),"relation":relation,
+            "meaning":meaning+" Eşzamanlı korelasyon nedensellik göstermez.",
+            "last":p.get("last_aligned")})
     return sorted(result,key=lambda r:abs(r["correlation"]),reverse=True)
 
 def asset_macro_comment(macro,a,now=None):
