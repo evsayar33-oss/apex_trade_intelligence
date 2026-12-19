@@ -19,3 +19,16 @@ jobs:
       - run: python -m unittest discover -s tests -v
       - name: Streamlit render smoke (all pages, stale and missing state)
         run: python scripts/ui_smoke.py
+      - name: Mobile and desktop browser layout
+        run: |
+          pip install playwright
+          if ! command -v google-chrome && ! command -v chromium; then python -m playwright install --with-deps chromium; fi
+          python scripts/ui_mobile.py
+      - name: UI screenshot evidence (synthetic test data only)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: synthetic-ui-layout
+          path: ui-proof/
+          retention-days: 7
+          if-no-files-found: ignore
