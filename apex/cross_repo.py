@@ -51,6 +51,8 @@ def _num(value):
 
 def normalize_rotation(document, now):
     """Keep only fresh, selected proxy observations and their measured horizons."""
+    if document.get("schema_version") != 5:
+        raise ValueError("Global Capital Radar rotation schema mismatch")
     observed = document.get("seen_at")
     if not _fresh(observed, now):
         raise ValueError("Global Capital Radar rotation is stale or has no timezone")
