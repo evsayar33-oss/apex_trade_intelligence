@@ -32,7 +32,7 @@ class OutlookTests(unittest.TestCase):
         f=estimate(c.iloc[:-10],1,True)
         changed=c.copy();changed.iloc[-10:]*=2
         self.assertEqual(f,estimate(changed.iloc[:-10],1,True))
-        html=matrix({"BTC":{"direction":"up","move_level":"very_high","median_pct":2},"ETH":{"direction":"down"},"NQ":{"direction":"neutral"},"XAU":{}},"1h")
+        html=matrix({"BTC":{"direction":"up","move_level":"very_high","median_pct":2,"upper_pct":4,"relative":1.8,"test_hits":65,"test_n":90,"direction_test_wilson_lower":.62},"ETH":{"direction":"down"},"NQ":{"direction":"neutral"},"XAU":{}},"1h")
         self.assertIn("#5ce1b3",html);self.assertIn("#ff8493",html);self.assertIn("#f6cb73",html);self.assertIn("Belirsiz",html)
         self.assertIn("Çok güçlü",html)
         self.assertIn("Wilson %95 alt sınır",html)
