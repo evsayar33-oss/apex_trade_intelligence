@@ -240,7 +240,7 @@ elif nav=="Makro / haber":
     consensus=intel.get("consensus",{});cal=intel.get("calendar",{})
     st.subheader("Ekonomik takvim")
     st.caption("Takvim: "+label(cal.get("status"))+" · Beklentiler: "+label(consensus.get("status"))+" · Saatler aşağıda seçilen saat diliminde")
-    from apex.terminal_tables import calendar_tables
+    from apex.calendar_projection import calendar_tables
     zone=st.selectbox("Saat dilimi",["Europe/Nicosia","Europe/Istanbul","UTC","America/New_York"])
     events=cal.get("events",[])
     news=intel.get("news",[])
