@@ -79,6 +79,12 @@ class CrossRepositoryTests(unittest.TestCase):
         self.assertEqual(flow["reference_count"], 52)
         self.assertNotIn("BRENT", result["assets"])
 
+    def test_rotation_schema_mismatch_is_rejected(self):
+        changed = dict(self.rotation)
+        changed["schema_version"] = 6
+        with self.assertRaises(ValueError):
+            normalize_rotation(changed, self.now)
+
     def test_stale_sibling_documents_are_rejected(self):
         old = dict(self.rotation)
         old["seen_at"] = "2026-12-10T12:00:00Z"
