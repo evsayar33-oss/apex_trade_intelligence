@@ -22,8 +22,9 @@ class FakeBudget:
                 "bids": [["99.9", "10", "0", "1"], ["99.8", "15", "0", "2"]],
             }]}
         if "bybit.com" in url:
+            symbol = "ETHUSDT" if "ETHUSDT" in url else "BTCUSDT"
             return {"retCode": 0, "result": {
-                "s": "BTCUSDT", "ts": int(self.now.timestamp() * 1000),
+                "s": symbol, "ts": int(self.now.timestamp() * 1000),
                 "a": [["100.1", "10"], ["100.2", "15"]],
                 "b": [["99.9", "10"], ["99.8", "15"]],
             }}
@@ -63,6 +64,8 @@ class LiquidityTests(unittest.TestCase):
         self.assertEqual(out["BTC"]["venues_observed"], 2)
         self.assertEqual({x["venue"] for x in out["BTC"]["snapshots"]}, {"okx", "bybit"})
         self.assertEqual(len(budget.calls), 4)
+        self.assertEqual(out["ETH"]["status"], "OBSERVED")
+        self.assertEqual(out["ETH"]["venues_observed"], 2)
 
     def test_asset_factors_expose_fresh_book_evidence_only(self):
         book = measure_book(
