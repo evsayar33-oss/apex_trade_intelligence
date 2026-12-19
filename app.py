@@ -371,7 +371,7 @@ elif nav=="Akış ve korelasyon":
             fig=go.Figure(go.Heatmap(z=zs,x=assets,y=assets,text=texts,texttemplate="%{text}",zmin=-1,zmax=1,
                 colorscale=[[0,"#5788c5"],[.5,"#29394e"],[1,"#d4a348"]],showscale=True,colorbar=dict(title="r",tickvals=[-1,0,1]),hoverongaps=False))
             fig.update_yaxes(autorange="reversed");chart(fig,330)
-    st.caption("Mavi: ters yön · gri: zayıf · sarı: aynı yön. En az 30, en çok 120 eşzamanlı 1h referans getirisi. ±0,75 güçlü izleme eşiği; sabit ilişki, nedensellik veya risk azalması garantisi değil.")
+    st.caption("Mavi: ters yön · gri: zayıf · sarı: aynı yön. En az 30, en çok 120 eşzamanlı 1h getiri. Ayrıntıda 30/60/120 örnekli değişken korelasyon, aşağı yönlü birlikte hareket ve ±3 saat gecikme kontrolleri bulunur. Bunlar nedensellik veya sabit ilişki kanıtı değildir.")
     if rel:
         with st.expander("Tüm ilişki gözlemleri ve zamanları"):
             st.dataframe(pd.DataFrame(rel),hide_index=True,use_container_width=True)
