@@ -1,120 +1,348 @@
-"""View-only APEX terminal. No trade submission or broker credentials."""
-import json,os
-from pathlib import Path
-from urllib.request import urlopen,Request
-from datetime import datetime,timezone
+"""Responsive, read-only APEX terminal. No trade submission or broker credentials."""
+import json
+from urllib.request import urlopen, Request
 import pandas as pd
 import streamlit as st
 import plotly.graph_objects as go
-from apex.config import ASSETS
+from apex.config import ASSETS, GATE
 from apex.risk import position_size
-from apex.data import Budget,fetch
+from apex.data import Budget, fetch
+from apex.dashboard import (ASSET_NAMES, FRAMES_ORDER, age_minutes, asset_card, card_html,
+                            coverage_matrix, fraction, fmt, label, measured_pairs, number,
+                            safe_url, stamp, status_for)
 
 st.set_page_config(page_title="APEX | Trade Intelligence",page_icon="◈",layout="wide")
 st.markdown("""<style>
-.block-container{padding-top:2rem;max-width:1250px;}
-[data-testid=stMetric]{background:#192434;padding:12px;border-radius:10px;}
-h1,h2,h3{letter-spacing:-.03em}
+.block-container{padding-top:2rem;padding-bottom:3rem;max-width:1180px}
+[data-testid="stAppViewContainer"]{background:radial-gradient(ellipse at 70% 0%,#15243a 0%,#0c1421 42%)}
+h1,h2,h3{letter-spacing:-.035em}
+h1{font-size:2.1rem!important}
+.apex-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:2px 0 8px}
+.apex-grid.assets{grid-template-columns:repeat(4,minmax(0,1fr))}
+.apex-card{background:#142135;border:1px solid #29394e;border-radius:13px;padding:14px;min-width:0;overflow-wrap:anywhere;box-shadow:0 3px 12px #070d1625}
+.apex-kicker,.apex-detail{color:#a7b9cd;font-size:.81rem;line-height:1.35}
+.apex-value{font-size:clamp(1.13rem,2.1vw,1.65rem);font-weight:680;line-height:1.25;margin:7px 0;font-variant-numeric:tabular-nums;letter-spacing:-.025em}
+.apex-asset-head{display:flex;justify-content:space-between;align-items:flex-start;gap:4px;flex-wrap:wrap}
+.apex-asset-head strong{font-size:1.08rem;letter-spacing:.025em}
+.apex-pill{font-size:.72rem;border:1px solid currentColor;border-radius:999px;padding:2px 7px;line-height:1.2}
+.apex-change{font-size:.92rem;font-weight:600;margin:2px 0 7px}
+.apex-change small{font-weight:400;color:#a7b9cd;font-size:.72rem}
+.positive{color:#5ce1b3}.negative{color:#ff8493}.amber{color:#f6cb73}.warn{color:#ff9e79}.muted{color:#a7b9cd}.neutral{color:#f1f5f9}
+[data-testid="stMetric"]{background:#142135;padding:12px;border:1px solid #29394e;border-radius:12px}
+[data-testid="stMetricValue"]{font-variant-numeric:tabular-nums}
+div[data-testid="stPlotlyChart"]{border:1px solid #29394e;border-radius:13px;overflow:hidden}
+.stButton button,.stFormSubmitButton button{min-height:44px}
+@media(max-width:850px){.apex-grid,.apex-grid.assets{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.block-container{padding:1.5rem .85rem 2rem}h1{font-size:1.65rem!important}
+h2{font-size:1.3rem!important}.apex-card{padding:10px}.apex-grid{gap:7px}
+.apex-kicker,.apex-detail{font-size:.75rem}.apex-value{font-size:1.19rem}.apex-pill{font-size:.65rem}
+[data-testid="stMetricValue"]{font-size:1.3rem}}
+@media(max-width:340px){.apex-grid,.apex-grid.assets{grid-template-columns:1fr}}
 </style>""",unsafe_allow_html=True)
+
 BASE="https://raw.githubusercontent.com/evsayar33-oss/apex_trade_intelligence/state"
+REPO="https://github.com/evsayar33-oss/apex_trade_intelligence"
+PAGES=["Piyasa","Varlık grafiği","Plan ve risk","Makro / haber","Akış ve korelasyon","Araştırma","Sistem"]
 @st.cache_data(ttl=45,show_spinner=False)
 def snapshot(name):
     try:
         with urlopen(Request(BASE+"/"+name,headers={"User-Agent":"APEX terminal"}),timeout=10) as r:
             raw=r.read(2*1024*1024+1)
-        if len(raw)>2*1024*1024:raise ValueError("snapshot capacity")
-        return json.loads(raw),None
-    except Exception as e:return {},type(e).__name__
-def fmt(v,digits=3):return "—" if v is None else f"{v:,.{digits}f}" if isinstance(v,(int,float)) else str(v)
-data,error=snapshot("latest.json");research,rx=snapshot("research.json")
+        if len(raw)>2*1024*1024: raise ValueError("snapshot capacity")
+        result=json.loads(raw)
+        if not isinstance(result,dict): raise ValueError("snapshot schema")
+        return result,None
+    except Exception as e: return {},type(e).__name__
+
+@st.cache_data(ttl=45,show_spinner=False)
+def chart_data(asset,frame):
+    obs=fetch(asset,frame,Budget(8,30))
+    return obs.bars.tail(180),obs.metadata()
+
+def cards(items,assets=False):
+    st.markdown('<div class="apex-grid'+(' assets' if assets else '')+'">'+"".join(items)+"</div>",unsafe_allow_html=True)
+
+def details(title,obj):
+    if obj:
+        with st.expander(title): st.json(obj)
+
+def source_link(url,label_text="Kaynak"):
+    u=safe_url(url)
+    if u:
+        u=u.replace("(","%28").replace(")","%29").replace(" ","%20").replace("<","%3C").replace(">","%3E").replace("\n","%0A").replace("\r","%0D")
+        st.markdown(f"[{label_text}]({u})")
+
+def chart(fig,height=300,key=None):
+    fig.update_layout(template="plotly_dark",paper_bgcolor="#142135",plot_bgcolor="#142135",
+                      font=dict(color="#c4d2e3",size=12),height=height,autosize=True,
+                      margin=dict(l=12,r=12,t=18,b=12),showlegend=False)
+    fig.update_xaxes(gridcolor="#29394e",automargin=True)
+    fig.update_yaxes(gridcolor="#29394e",automargin=True)
+    st.plotly_chart(fig,use_container_width=True,theme=None,key=key,config={"displayModeBar":False,"responsive":True})
+
+def bars(entries,axis="",digits=2,key=None):
+    vals=[(k,number(v)) for k,v in entries if number(v) is not None]
+    if not vals: st.caption("Ölçüm yok."); return
+    fig=go.Figure(go.Bar(y=[k for k,_ in vals],x=[v for _,v in vals],orientation="h",
+        marker_color=["#4dd4ab" if v>=0 else "#f08092" for _,v in vals],
+        text=[f"{v:+.{digits}f}" for _,v in vals],textposition="auto",
+        hovertemplate="%{y}: %{x}<extra></extra>"))
+    fig.update_xaxes(title_text=axis,zerolinecolor="#91a2b9")
+    fig.update_yaxes(autorange="reversed")
+    chart(fig,max(190,48*len(vals)+55),key=key)
+
+def forward_panel(monitor):
+    if not monitor: st.info("İleri test kaydı yok."); return
+    for key,record in sorted(monitor.items()):
+        ev=record.get("independent_evidence",{}); parts=key.split("|")
+        with st.container(border=True):
+            st.subheader(" · ".join([parts[0],parts[-1]]) if len(parts)==4 else key)
+            st.caption(key+" · "+label(record.get("category"))+" · "+("Onay kaydı var" if record.get("approval") is True else "Bağımsız onay yok"))
+            for title,val,required in [
+                ("Dondurma sonrası süre (gün)",ev.get("days_since_lock"),ev.get("required_days",GATE["forward_min_days"])),
+                ("Bağımsız doğrulanan işlem",ev.get("independently_corroborated"),ev.get("required_trades",GATE["forward_min_trades"]))]:
+                n=number(val);target=number(required)
+                if n is not None and target and target>0: st.progress(max(0.,min(1.,n/target)),text=f"{title}: {n:.1f} / {target:g}")
+                else: st.caption(title+": ölçüm yok")
+            st.caption("İlk gözlemden kapanan: "+fmt(ev.get("settled_first_seen"),0)+" · "+label(ev.get("status")))
+            details("İlk gözlem, bağımsız kanıt ve geçmiş tekrar (ayrı)",record)
+    st.caption("Dondurma sonrası süre tek başına gerçek ileri test süresi değildir. Geçmiş tekrar ve ölçülmeyen işlemler kabul sayılmaz.")
+
+data,error=snapshot("latest.json")
+research,rx=snapshot("research.json")
+age=age_minutes(data.get("observed_at"))
+fresh=not error and age is not None and age<=45
+rows={x["asset"]:x for x in data.get("assets",[]) if x.get("asset") in ASSETS}
+cells=research.get("cells") if not rx else data.get("research",{}).get("cells")
+cells=cells or {}
+pairs=measured_pairs(cells)
+matrix=coverage_matrix(cells)
+measured=sum(v==2 for row in matrix for v in row)
+monitor=data.get("forward_monitor",{})
+intel=data.get("intelligence",{})
+health=data.get("health",{})
+approvals=sum(r.get("approval") is True for r in monitor.values())
 st.title("APEX Trade Intelligence")
-st.caption("BTC · ETH · NQ · SPX · BRENT · XAU · XAG  |  Manuel karar desteği")
-st.info("Araştırma ve referans verisi. Otomatik emir yok. Doğrulanmış aday yoksa işlem fırsatı üretilmez.")
-if st.button("Verileri yenile"):st.cache_data.clear();st.rerun()
-if error:st.warning("Üretim kaydı henüz yok veya okunamıyor: "+error)
-age=None
-if data.get("observed_at"):
-    age=(datetime.now(timezone.utc)-pd.Timestamp(data["observed_at"]).to_pydatetime()).total_seconds()/60
-    st.caption(f"Son gözlem: {data['observed_at']} · {age:.0f} dakika önce")
-    if age>45:st.error("Gözlem eski — mevcut işlem planları güncel kabul edilemez.")
-rows={x["asset"]:x for x in data.get("assets",[])}
-cells=research.get("cells",data.get("research",{}).get("cells",{}))
-cols=st.columns(3)
-cols[0].metric("Veri kapsamı",f"{data.get('health',{}).get('available',0)}/7")
-cols[1].metric("Ölçülen strateji denemesi",sum(c.get("measured",0) for c in cells.values()))
-cols[2].metric("Bağımsız onay",0)
-tab1,tab2,tab3,tab4,tab5,tab6,tab7=st.tabs(["Fırsatlar","Varlık","İşlem yönetimi","Makro / haber","Sermaye akışı","Laboratuvar","Sistem"])
-with tab1:
-    st.header("Piyasa fırsat merkezi")
-    table=[]
-    for a in ASSETS:
-        r=rows.get(a,{});m=r.get("context",{});d=r.get("decision",{});plan=r.get("plan") or {}
-        table.append({"Varlık":a,"Rejim":m.get("regime","—"),"Referans fiyat":m.get("reference_price"),"Araştırma yönü":plan.get("direction","—"),
-                      "Karar":"GÜNCEL DEĞİL" if age is not None and age>45 else d.get("status","VERİ BEKLENİYOR"),
-                      "Engeller":" · ".join(d.get("blockers",[])),"Kaynak":r.get("data",{}).get("provider","—")})
-    st.dataframe(pd.DataFrame(table),hide_index=True,use_container_width=True)
-with tab2:
-    asset=st.selectbox("Varlık",list(ASSETS))
-    r=rows.get(asset,{});context=r.get("context",{})
-    st.write("Kaynak kimliği",r.get("data",{}));st.write("Piyasa rejimi",context)
-    st.caption("Grafik isteğe bağlı taze sağlayıcı sorgusudur. Vadeli referanslar gerçek icra kontratı değildir.")
-    frame=st.selectbox("Grafik zaman dilimi",["1h","15m","5m","4h","1d"])
-    if st.button("Referans grafiğini yükle"):
+st.caption("7 piyasa · Manuel karar desteği · Otomatik emir yok")
+nav=st.selectbox("Sayfa",PAGES,key="nav")
+if st.button("↻ Verileri yenile",use_container_width=True):
+    snapshot.clear();chart_data.clear();st.session_state.pop("loaded_chart",None);st.rerun()
+if fresh: st.caption(f"● Gözlem: {stamp(data.get('observed_at'))} · {age:.0f} dk önce")
+else: st.warning(f"Güncel işlem planı olarak kullanma. Son gözlem: {stamp(data.get('observed_at'))}"+(f" · {age:.0f} dk önce" if age is not None else " · Zaman/veri doğrulanamadı."))
+if error: st.caption("Piyasa kaydı okunamadı: "+error)
+if rx: st.caption("Araştırma kaydı okunamadı; varsa piyasa kaydındaki son kopya gösteriliyor.")
+
+if nav=="Piyasa":
+    cards([card_html("Referans kapsamı",f"{health.get('available','—')}/7","İşlem verisi onayı değil"),
+           card_html("Ölçülen gruplar",f"{measured}/49" if cells else "—","Tekil varlık × vade"),
+           card_html("İleri test",len(monitor) if data else "—","Dondurulmuş kayıt"),
+           card_html("Bağımsız onay",approvals if data else "—","Araştırma kaydı", "amber" if not approvals else "neutral")])
+    st.subheader("Piyasa özeti")
+    cards([asset_card(a,rows.get(a,{}),fresh) for a in ASSETS],assets=True)
+    st.caption("Fiyatlar kaynak enstrümanına aittir; vadeli/ETF referansları gerçek icra kontratı değildir. 5 mum getirisi, işlem önerisi değildir.")
+    st.subheader("Son 5 mum değişimi")
+    bars([(a,f*100 if (f:=number(rows.get(a,{}).get("context",{}).get("return_5_bars"))) is not None else None) for a in ASSETS],"% · her varlığın gözlem vadesi")
+    with st.expander("Neden beklemede?"):
+        for a in ASSETS:
+            d=rows.get(a,{}).get("decision",{})
+            st.markdown(f"**{a}** — {status_for(rows.get(a,{}),fresh)[0]}")
+            st.caption(" · ".join(label(x) for x in d.get("blockers",[])) or "Engel kaydı yok / veri yok")
+
+elif nav=="Varlık grafiği":
+    asset=st.selectbox("Varlık",list(ASSETS),format_func=lambda a:f"{a} · {ASSET_NAMES[a]}")
+    row=rows.get(asset,{});ctx=row.get("context",{});meta=row.get("data",{})
+    cards([asset_card(asset,row,fresh),card_html("ATR",fmt(ctx.get("atr")),"Kaynak fiyat birimi"),
+           card_html("Volatilite oranı",fmt(ctx.get("volatility_ratio")),"Göreli oynaklık")])
+    st.caption("Son kapanış: "+stamp(meta.get("last_closed"))+" · "+str(meta.get("kind","—")))
+    frame=st.selectbox("Grafik vadesi",list(FRAMES_ORDER),index=list(FRAMES_ORDER).index("1h"))
+    if st.button("Referans grafiğini yükle",type="primary",use_container_width=True):
+        st.session_state["loaded_chart"]=(asset,frame)
+    if st.session_state.get("loaded_chart")== (asset,frame):
         try:
-            obs=fetch(asset,frame,Budget(8,30));b=obs.bars.tail(180)
-            fig=go.Figure(go.Candlestick(x=b.index,open=b.open,high=b.high,low=b.low,close=b.close))
-            fig.update_layout(template="plotly_dark",height=420,xaxis_rangeslider_visible=False,margin=dict(l=0,r=0,t=25,b=0))
-            st.plotly_chart(fig,use_container_width=True);st.json(obs.metadata())
-        except Exception as e:st.warning("Grafik kaynağı yok: "+str(e))
-with tab3:
+            b,m=chart_data(asset,frame)
+            fig=go.Figure(go.Candlestick(x=b.index,open=b.open,high=b.high,low=b.low,close=b.close,
+                             increasing_line_color="#4dd4ab",decreasing_line_color="#f08092"))
+            fig.update_layout(xaxis_rangeslider_visible=False,dragmode="pan")
+            chart(fig,380)
+            st.caption(f"{m.get('instrument','—')} · {m.get('provider','—')} · son kapanış {stamp(m.get('last_closed'))}")
+            st.caption("Referans grafiği; emir verisi değildir.")
+            details("Grafik kaynağı ve zaman damgası",m)
+        except Exception as e: st.warning("Grafik kaynağı yok: "+str(e))
+    else: st.caption("Sağlayıcı sorgusu yalnızca grafiği istediğinizde yapılır.")
+    details("Kaynak kimliği ve rejim",{"data":meta,"context":ctx,"factors":row.get("factors",{})})
+
+elif nav=="Plan ve risk":
     a=st.selectbox("İşlem varlığı",list(ASSETS),key="tradeasset")
-    row=rows.get(a,{});plan=row.get("plan")
+    row=rows.get(a,{}); plan=row.get("plan") or {}; d=row.get("decision",{})
+    status,tone=status_for(row,fresh)
+    cards([card_html("Karar",status,"Manuel karar desteği",tone),
+           card_html("Araştırma yönü",label(plan.get("direction")),"Onaylı emir değil")])
     if plan:
         st.warning("Araştırma planı — onaylı al/sat sinyali değil.")
-        c=st.columns(3);c[0].metric("Giriş",fmt(plan["entry"]));c[1].metric("İlk SL",fmt(plan["stop"]));c[2].metric("TP",fmt(plan["target"]))
-        st.json(plan)
-    else:st.info("Geçerli araştırma planı yok.")
-    st.write("Karar",row.get("decision",{}));st.write("İlk görülen ileri plan",row.get("observed_forward",{}))
-    st.write("Dondurulmuş ileri araştırmalar",data.get("forward_monitor",{}))
-    st.subheader("Manuel pozisyon büyüklüğü")
-    st.caption("Girdi değerleri kullanıcının seçtiği risk bütçesine göre örnek hesap; kayma/gap kaybı daha büyük olabilir.")
-    c=st.columns(2);equity=c[0].number_input("Sermaye",min_value=0.,value=0.);risk=c[1].number_input("Risk bütçesi (%)",min_value=0.,max_value=100.,value=0.)
-    c=st.columns(2);entry=c[0].number_input("Giriş fiyatı",min_value=0.,value=float(plan["entry"]) if plan else 0.);stop=c[1].number_input("SL fiyatı",min_value=0.,value=float(plan["stop"]) if plan else 0.)
-    c=st.columns(2);mult=c[0].number_input("Kontrat çarpanı",min_value=.00001,value=1.);cost=c[1].number_input("Tahmini toplam maliyet (bp)",min_value=0.,value=float(ASSETS[a].cost_bps))
-    try:st.metric("Teorik miktar",fmt(position_size(equity,risk,entry,stop,mult,cost),6))
-    except ValueError:st.caption("Geçerli değerler girildiğinde miktar hesaplanır.")
-    st.subheader("Portföy toplam stop riski")
-    st.caption("Mevcut pozisyonlarını gir. Risk hesabı netleştirme yapmaz; gap kayıpları tahmini aşabilir.")
-    pos=st.data_editor(pd.DataFrame(columns=["asset","direction","entry","stop","units","multiplier","cost_bps"]),
-                       num_rows="dynamic",key="portfolio_positions",
-                       column_config={"asset":st.column_config.SelectboxColumn("Varlık",options=list(ASSETS)),
-                                      "direction":st.column_config.SelectboxColumn("Yön",options=["LONG","SHORT"]),
-                                      **{k:st.column_config.NumberColumn(k,min_value=0.) for k in ("entry","stop","units","multiplier","cost_bps")}})
-    if len(pos):
+        cards([card_html("Giriş",fmt(plan.get("entry"))),card_html("İlk SL",fmt(plan.get("stop")),"","negative"),card_html("TP",fmt(plan.get("target")),"","positive")])
+        levels=[(k,number(plan.get(p)),c) for k,p,c in [("SL","stop","#f08092"),("Giriş","entry","#8fb7ff"),("TP","target","#4dd4ab")] if number(plan.get(p)) is not None]
+        if len(levels)==3:
+            fig=go.Figure(go.Scatter(x=[x[1] for x in levels],y=[x[0] for x in levels],mode="markers+text",
+                text=[fmt(x[1]) for x in levels],textposition="top center",marker=dict(size=14,color=[x[2] for x in levels]),cliponaxis=False))
+            chart(fig,190)
+        details("Araştırma planı ayrıntıları",plan)
+    else: st.info("Geçerli araştırma planı yok.")
+    for b in d.get("blockers",[]): st.caption("• "+label(b))
+    details("Karar ve ilk görülen ileri plan",{"decision":d,"observed_forward":row.get("observed_forward",{})})
+    st.subheader("Manuel risk hesabı")
+    st.caption("Kullanıcının girdilerinden hesaplanır. Gap ve kayma kaybı tahmini aşabilir.")
+    with st.container(border=True):
+        c=st.columns(2);equity=c[0].number_input("Sermaye",min_value=0.,value=0.,key="equity");risk=c[1].number_input("Risk bütçesi (%)",min_value=0.,max_value=100.,value=0.,key="risk")
+        c=st.columns(2);entry=c[0].number_input("Giriş fiyatı",min_value=0.,value=number(plan.get("entry")) or 0.,key=f"entry_{a}");stop=c[1].number_input("SL fiyatı",min_value=0.,value=number(plan.get("stop")) or 0.,key=f"stop_{a}")
+        c=st.columns(2);mult=c[0].number_input("Kontrat çarpanı",min_value=.00001,value=1.,key="mult");cost=c[1].number_input("Toplam maliyet (bp)",min_value=0.,value=float(ASSETS[a].cost_bps),key=f"cost_{a}")
+        try: cards([card_html("Teorik miktar",fmt(position_size(equity,risk,entry,stop,mult,cost),6),"Broker lot adımına yuvarlanmadı")])
+        except ValueError: st.caption("Geçerli değerler girildiğinde miktar hesaplanır.")
+    st.subheader("Portföy stop riski")
+    st.caption("Manuel pozisyon ekle. Risk hesabı netleştirme yapmaz.")
+    positions=st.session_state.setdefault("positions",[])
+    with st.form("add_position"):
+        pa=st.selectbox("Pozisyon varlığı",list(ASSETS));side=st.selectbox("Yön",["LONG","SHORT"],format_func=label)
+        c=st.columns(2);pe=c[0].number_input("Pozisyon giriş",min_value=0.);ps=c[1].number_input("Pozisyon SL",min_value=0.)
+        c=st.columns(2);units=c[0].number_input("Miktar",min_value=0.);pm=c[1].number_input("Çarpan",min_value=.00001,value=1.)
+        pc=st.number_input("Toplam maliyet (bp) — gerçek tahminini gir",min_value=0.,value=None)
+        if st.form_submit_button("Pozisyon ekle",use_container_width=True):
+            if pc is not None and min(pe,ps,units,pm)>0 and ((side=="LONG" and pe>ps) or (side=="SHORT" and pe<ps)):
+                positions.append(dict(asset=pa,direction=side,entry=pe,stop=ps,units=units,multiplier=pm,cost_bps=pc))
+            else: st.warning("Giriş, SL, yön veya miktar geçersiz.")
+    for i,p in enumerate(positions):
+        with st.container(border=True):
+            st.write(f"**{p['asset']} · {label(p['direction'])}**")
+            st.caption(f"Giriş {fmt(p['entry'])} · SL {fmt(p['stop'])} · Miktar {fmt(p['units'],6)}")
+            if st.button("Pozisyonu kaldır",key=f"remove_{i}"): positions.pop(i);st.rerun()
+    if positions:
         from apex.portfolio import exposure
-        try:st.json(exposure(pos.to_dict("records"),equity,risk,data.get("cross_market",{}).get("pairs",[])))
-        except (ValueError,TypeError,KeyError):st.warning("Eksik veya geçersiz pozisyon/risk girdisi.")
-with tab4:
-    intel=data.get("intelligence",{});st.header("Makroekonomi ve olaylar")
-    st.dataframe(pd.DataFrame(list(intel.get("macro",{}).values())),hide_index=True,use_container_width=True)
-    st.write("ABD enflasyon, istihdam ve petrol stokları",intel.get("official",{}))
-    st.write("Beklenti",intel.get("consensus",{}));st.write("Ekonomik takvim",intel.get("calendar",{}))
-    for n in intel.get("news",[]):st.markdown(f"**{n['title']}** — {n['published_at']} · [Resmî kaynak]({n['source']})")
-with tab5:
-    intel=data.get("intelligence",{});st.write("Sermaye akışı",intel.get("flow",{}));st.write("COT pozisyonları",intel.get("positioning",{}));st.write("Zincir üstü",intel.get("chain",{}));st.write("Ortak risk bağlamı",data.get("cross_market",{}))
-    st.write("Kripto ETF günlük yuvarlanmış akış",intel.get("etf_flows",{}))
-    st.write("Kripto vadeli piyasa bağlamı",intel.get("derivatives",{}))
+        try:
+            result=exposure(positions,equity,risk,data.get("cross_market",{}).get("pairs",[]))
+            cards([card_html("Stop + maliyet",fmt(result["loss_at_stops_plus_cost"]),"Sermaye birimi"),
+                   card_html("Toplam risk",fmt(result["stop_risk_pct"])+"%"),card_html("Kalan bütçe",fmt(result["remaining_budget"]),"", "negative" if result["remaining_budget"]<0 else "neutral")])
+            st.caption(label(result["status"]))
+            bars(list(result["risk_by_asset"].items()),"Stop riski · sermaye birimi")
+            details("Portföy hesap ve yoğunlaşma ayrıntıları",result)
+        except (ValueError,TypeError,KeyError): st.warning("Eksik veya geçersiz pozisyon/risk girdisi.")
+    st.subheader("İleri araştırmalar")
+    forward_panel(monitor)
+
+elif nav=="Makro / haber":
+    st.subheader("Ekonomik göstergeler")
+    macro=intel.get("macro",{})
+    macro_names={"DGS2":"ABD 2 yıl faiz","DFII10":"ABD 10 yıl reel faiz","DTWEXBGS":"Geniş dolar endeksi","BAMLH0A0HYM2":"HY kredi farkı","NFCI":"Finansal koşullar","VIXCLS":"VIX","UST_10Y":"ABD 10 yıl faiz","UST_2Y":"ABD 2 yıl faiz"}
+    cards([card_html(macro_names.get(k,v.get("label",k)),fmt(v.get("value")),str(v.get("period","—"))+" · kaynak birimi") for k,v in macro.items()])
+    official=intel.get("official",{})
+    st.subheader("Resmî açıklamalar / model tahmini")
+    names={"CPIAUCSL":"TÜFE endeksi","PCEPI":"PCE endeksi","PAYEMS":"Tarım dışı istihdam (bin)","GDPNOW":"GDPNow model tahmini","WCESTUS1":"Petrol stokları"}
+    cards([card_html(names.get(k,k),fmt(v.get("value")),str(v.get("period","—"))+" · "+label(v.get("status"))) for k,v in official.items()])
+    consensus=intel.get("consensus",{});cal=intel.get("calendar",{})
+    st.subheader("Ekonomik takvim")
+    st.caption("Takvim: "+label(cal.get("status"))+" · Beklentiler: "+label(consensus.get("status"))+" · Saatler UTC")
+    target=st.selectbox("Varlığa göre filtrele",["Tümü"]+list(ASSETS),key="event_asset")
+    events=[e for e in cal.get("events",[]) if target=="Tümü" or target in e.get("assets",[]) or "ALL" in e.get("assets",[])]
+    for e in sorted(events,key=lambda e:e.get("release_at",""))[:20]:
+        with st.container(border=True):
+            st.write(f"**{e.get('event','Olay')} · {stamp(e.get('release_at'))}**")
+            st.write(e.get("title") or e.get("period") or e.get("event"))
+            st.caption(" · ".join(e.get("assets",[]))+" · "+("Saat teyit gerektirir" if "EXPECTED" in e.get("basis","") else "Kaynak takvimi"))
+            source_link(e.get("source"))
+    if not events: st.caption("Bu filtre için olay kaydı yok.")
+    st.subheader("Resmî haberler")
+    news=[n for n in intel.get("news",[]) if target=="Tümü" or target in n.get("assets",[]) or "ALL" in n.get("assets",[])]
+    for n in news:
+        with st.container(border=True):
+            st.write(n.get("title","—"));st.caption(f"{n.get('publisher','—')} · {stamp(n.get('published_at'))}")
+            source_link(n.get("source"),"Haberi aç")
+    if not news: st.caption("Bu filtre için haber kaydı yok.")
+    details("Makro, resmî açıklama, beklenti ve takvim kanıtı",{"macro":macro,"official":official,"consensus":consensus,"calendar":cal,"news":news})
+
+elif nav=="Akış ve korelasyon":
+    st.subheader("Kripto ETF akışı")
+    etf=intel.get("etf_flows",{})
+    bars([(f"{a} · {v.get('period','—')}",v.get("net_usd_millions")) for a,v in etf.items()],"Milyon USD")
+    st.caption("Yayıncının yuvarlanmış tamamlanmış gün verisi; bağımsız teyit değildir.")
+    st.subheader("Funding ve açık pozisyon")
+    for a,v in intel.get("derivatives",{}).items():
+        values=v.get("values",{});fund=values.get("funding",{});oi=values.get("open_interest",{})
+        cards([card_html(a+" funding",fraction(fund.get("value"),4,True),str(fund.get("venue","—"))+" · dönem başına"),
+               card_html(a+" açık pozisyon",fmt(oi.get("value")),str(oi.get("venue","—"))+" · baz varlık")])
     st.caption("Funding ve açık pozisyon gerçek fon girişi veya agresif alım/satım anlamına gelmez.")
-with tab6:
-    st.header("Bağımsız strateji laboratuvarı")
-    if rx:st.caption("Araştırma kaydı henüz okunamıyor.")
-    for key,c in cells.items():
-        with st.expander(f"{key} — {c.get('status','—')} · {c.get('measured',0)} test"):
-            st.write("Kaynak",c.get("data",{}));st.write("Son aday",c.get("champion",{}));st.write("İleri araştırma",c.get("paper",{}))
-    st.write("İlk ekonomik açıklama dönemleri / tarihsel teşhis",research.get("macro_history",{}));st.write("Teknik ve temel faktör birleşimleri / ileri ölçüm",research.get("factor_research",{}));arc,_=snapshot("archive_latest.json");st.write("Derin arşiv araştırması",arc)
-    st.caption("Ölçülmüş aday, kazanan değildir. Eksik veri sıfır getiri sayılmaz. Geçmiş tekrar kullanılmış olabilir.")
-with tab7:
-    st.header("Sistem sağlığı")
-    st.json(data.get("health",{}));st.json(data.get("intelligence",{}).get("errors",{}))
-    st.write("[GitHub Actions](https://github.com/evsayar33-oss/apex_trade_intelligence/actions)")
-    st.write("[Araştırma kaynakları ve açık kapsam](https://github.com/evsayar33-oss/apex_trade_intelligence/blob/main/docs/SCOPE.md)")
+    st.subheader("Pozisyonlanma ve zincir üstü")
+    cards([card_html(a+" COT net / OI",fraction(v.get("spec_net_oi_fraction")),str(v.get("position_date","—"))[:10]) for a,v in intel.get("positioning",{}).items()]
+          +[card_html(a+" MVRV",fmt(v.get("mvrv")),str(v.get("period",label(v.get("status"))))[:24]) for a,v in intel.get("chain",{}).items()]
+          +[card_html(a+" taker dengesizliği",fraction(v.get("quote_imbalance"),2,True),"Mum toplamı; tam işlem akışı değil") for a,v in intel.get("flow",{}).get("assets",{}).items()])
+    st.subheader("Varlık korelasyonu")
+    correlations=data.get("cross_market",{}).get("pairs",[])
+    cmap={(p["a"],p["b"]):p for p in correlations if p.get("a") in ASSETS and p.get("b") in ASSETS}
+    assets=list(ASSETS);zs=[];texts=[]
+    for a in assets:
+        row=[];t=[]
+        for b in assets:
+            p=cmap.get((a,b),cmap.get((b,a),{}));v=number(p.get("correlation"))
+            row.append(v);t.append(f"{v:.2f}" if v is not None else "—")
+        zs.append(row);texts.append(t)
+    if cmap:
+        fig=go.Figure(go.Heatmap(z=zs,x=assets,y=assets,text=texts,texttemplate="%{text}",zmin=-1,zmax=1,
+            colorscale=[[0,"#c66d8a"],[.5,"#29394e"],[1,"#329d84"]],showscale=False,hoverongaps=False))
+        fig.update_yaxes(autorange="reversed");chart(fig,330)
+    else: st.caption("Eş zamanlı ölçüm yok.")
+    st.caption("Eş zamanlı referans getirileri · −1 ters, +1 aynı yön. Boş hücre ölçüm yok / aynı varlık; pozisyon riski değildir.")
+    details("Akış, COT, zincir, ETF, vadeli ve korelasyon kanıtı",{**{k:intel.get(k,{}) for k in ("flow","positioning","chain","etf_flows","derivatives")},"cross_market":data.get("cross_market",{})})
+
+elif nav=="Araştırma":
+    st.subheader("Tarihsel araştırma kapsamı")
+    cards([card_html("Ölçülmüş grup",f"{measured}/49" if cells else "—","Tekil varlık × vade"),
+           card_html("Ölçülen deneme",fmt(sum(number(c.get("measured")) or 0 for c in cells.values()),0) if cells else "—","Kabul sayısı değil"),
+           card_html("Kaynak hücresi",len(cells) if cells else "—","Birden çok kaynak olabilir")])
+    st.caption("Araştırma kaydı: "+stamp(research.get("observed_at"))+" · Ölçüm, tarihsel yeterlilik veya bağımsız onay değildir.")
+    fig=go.Figure(go.Heatmap(z=matrix,x=list(FRAMES_ORDER),y=list(ASSETS),zmin=0,zmax=2,
+        colorscale=[[0,"#25364a"],[.249,"#25364a"],[.25,"#b58a44"],[.749,"#b58a44"],[.75,"#329d84"],[1,"#329d84"]],
+        text=[["✓" if v==2 else "…" if v==1 else "—" for v in row] for row in matrix],texttemplate="%{text}",showscale=False,hoverinfo="skip"))
+    fig.update_yaxes(autorange="reversed");chart(fig,310)
+    st.caption("✓ Ölçüldü · … Kayıt var · — Kayıt yok. Yeşil kabul anlamına gelmez.")
+    a=st.selectbox("Araştırma varlığı",list(ASSETS),key="research_asset")
+    frame=st.selectbox("Araştırma vadesi",list(FRAMES_ORDER),key="research_frame")
+    matches=pairs.get((a,frame),[])
+    if not matches: st.info("Bu varlık / vade için kayıt yok.")
+    for key,c in matches:
+        with st.container(border=True):
+            st.write(f"**{key}**");meta=c.get("data",{});champ=c.get("champion",{});oos=champ.get("normal_cost_oos",{})
+            cards([card_html("Ölçüm",fmt(c.get("measured"),0),label(c.get("status"))),
+                   card_html("Mum",fmt(meta.get("bars"),0),str(meta.get("kind","—"))),
+                   card_html("Tarihsel 1× net",fraction(oos.get("net_return")),"Tekrar kullanılan teşhis"),
+                   card_html("Tarihsel düşüş",fraction(oos.get("max_drawdown")),"Bağımsız ileri test değil")])
+            st.caption(f"{meta.get('instrument','—')} · {meta.get('provider','—')} · {stamp(meta.get('from'))} – {stamp(meta.get('last_closed'))}")
+            details("Aday, kaynak ve ileri araştırma",{"data":meta,"champion":champ,"paper":c.get("paper",{})})
+            timings=champ.get("timing_diagnostics",{}).get("by_entry_time",[])
+            if timings:
+                st.caption("Geçmiş zamanlama teşhisi · öneri değildir")
+                bars([(str(t.get("entry_bucket"))+f" (n={t.get('trades','—')})",t.get("mean_r")) for t in timings],"Ortalama R",key="timing_"+key)
+    st.subheader("Dondurulmuş ileri testler")
+    forward_panel(monitor)
+    arc,ax=snapshot("archive_latest.json")
+    details("Derin arşiv araştırması",arc)
+    if ax: st.caption("Arşiv kaydı okunamadı: "+ax)
+    details("İlk ekonomik açıklama dönemleri",research.get("macro_history",{}))
+    details("Teknik ve temel faktör birleşimleri",research.get("factor_research",{}))
+
+elif nav=="Sistem":
+    st.subheader("Üretim sağlığı")
+    ops,ox=snapshot("operations.json")
+    modes=ops.get("modes",{})
+    cards([card_html("Piyasa verisi",f"{health.get('available','—')}/7","Referans kapsamı"),
+           card_html("Makro / haber",label(intel.get("status"))),
+           card_html("Piyasa gözlemi", "Taze" if fresh else "Eski / eksik",stamp(data.get("observed_at")),"positive" if fresh else "warn")])
+    for mode,name in [("market","Piyasa"),("research","Araştırma"),("archive","Arşiv")]:
+        v=modes.get(mode,{})
+        with st.container(border=True):
+            st.write(f"**{name} · {label(v.get('status'))}**")
+            st.caption(f"{stamp(v.get('observed_at'))} · Tetikleme: {v.get('trigger','—')} · Cron: {v.get('schedule','—')}")
+            if str(v.get("run_id","")).isdigit(): st.link_button("Actions kaydı",REPO+"/actions/runs/"+str(v["run_id"]))
+            details("Üretim ayrıntısı",v)
+    if ox: st.caption("Operasyon kaydı okunamadı: "+ox)
+    st.caption("Son operasyon kaydı, 7 günlük schedule sürekliliği veya kabul kanıtı değildir.")
+    details("Sistem sağlığı ve kaynak hataları",{"health":health,"errors":intel.get("errors",{})})
+    st.link_button("GitHub Actions",REPO+"/actions")
+    st.link_button("Araştırma kapsamı",REPO+"/blob/main/docs/SCOPE.md")
+    st.link_button("Arşivleme kabul koşulları",REPO+"/issues/4")
