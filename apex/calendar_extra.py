@@ -53,7 +53,7 @@ def parse_eia(html,now):
 
 def parse_census_retail(html, now):
     """Parse only the official advance retail-sales table and its published release clock."""
-    if "Advance Monthly Retail Trade Report" not in html or "Release Dates for" not in html:
+    if "Advance Monthly Retail Trade Report" not in html:
         raise ValueError("Census retail schedule identity")
     start = html.find("Advance Monthly Retail Trade Report")
     section = html[start:]
