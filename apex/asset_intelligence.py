@@ -29,7 +29,7 @@ def _num(v):
 def _fresh(value, now, days):
     try:
         t=pd.Timestamp(value)
-        if t.tzinfo is None: return False
+        if t.tzinfo is None: t=t.tz_localize("UTC")
         age=(now-t).total_seconds()/86400
         return 0 <= age <= days
     except (TypeError,ValueError):
