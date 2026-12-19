@@ -68,7 +68,9 @@ def cycle(root,observations,now=None,fetcher=fetch,budget=None):
     trigger=os.getenv("GITHUB_EVENT_NAME","local");run_id=os.getenv("GITHUB_RUN_ID","")
     day=now.date().isoformat()
     daily=book.get("daily",{});attempts=book.get("daily_attempts",{})
-    b=budget if budget is not None else Budget(max_requests=16,seconds=40)
+    # Each asset gets an isolated, bounded daily-source budget. A sparse provider
+    # retry for one symbol must not consume the requests needed by later assets.
+    shared_budget=budget
     hourly={a:{"status":"UNAVAILABLE"} for a in ASSETS}
     for obs in observations:
         if obs.frame=="1h" and obs.asset in hourly:hourly[obs.asset]=observed(obs)
@@ -91,31 +93,38 @@ def cycle(root,observations,now=None,fetcher=fetch,budget=None):
         )
         budget_deferred_daily_fetch=(
             prev.get("status")=="UNAVAILABLE" and
-            "request budget" in str(prev.get("reason","")).lower()
+            "request budget" in str(prev.get("reason","")).lower() and
+            count<3 and last is not None and
+            now-last>=pd.Timedelta(hours=6)
         )
         repair_missing_outlook=(
             prev.get("day")==day and
-            (legacy_observed_without_outlook or budget_deferred_daily_fetch) and
-            prev.get("outlook_repair_version")!=OUTLOOK_VERSION
+            (
+                (legacy_observed_without_outlook and prev.get("outlook_repair_version")!=OUTLOOK_VERSION)
+                or budget_deferred_daily_fetch
+            )
         )
         should_wait=(
             prev.get("status")=="OBSERVED" and has_current_outlook_schema or
             count>=2 or last is None or now-last<pd.Timedelta(hours=6)
         )
         if count and should_wait and not repair_missing_outlook:continue
-        row={"day":day,"at":now.isoformat(),"count":count+1,
-             "outlook_repair_version":OUTLOOK_VERSION}
+        row={"day":day,"at":now.isoformat(),"count":count+1}
+        request_budget=shared_budget if shared_budget is not None else Budget(max_requests=10,seconds=25)
         try:
-            obs=fetcher(a,"1d",b,now)
+            obs=fetcher(a,"1d",request_budget,now)
             if obs.asset!=a or obs.frame!="1d":raise ValueError("identity mismatch")
             result=observed(obs)
             # Old provider rows remain identifiable, never reported as a successful refresh.
             if obs.age<0 or obs.age>48*3600:raise Unavailable("daily close stale")
             result.update(trigger=trigger,run_id=run_id)
             daily[a]=result;row["status"]="OBSERVED"
+            row["outlook_repair_version"]=OUTLOOK_VERSION
             if trigger=="schedule" and run_id:append_receipt(root,"regime_daily",{"asset":a,**result})
         except (Unavailable,ValueError,KeyError,TypeError,IndexError) as e:
             row.update(status="UNAVAILABLE",reason=str(e)[:250])
+        if shared_budget is None:
+            row["requests_left"]=request_budget.left
         attempts[a]=row
     at=now.isoformat()
     # Compact real-hour samples only, no claim of uninterrupted cron or daily candle backfill.
