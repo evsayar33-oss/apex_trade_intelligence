@@ -5,6 +5,7 @@ from unittest.mock import patch
 import pandas as pd
 import numpy as np
 from apex.data import Observation,Unavailable
+from apex.config import ASSETS
 from apex.regime_monitor import percentile,features,cycle
 from apex.flow_context import macro_view,asset_view,flow_rows,correlation_rows
 NOW=pd.Timestamp("2026-12-19T10:00:00Z")
