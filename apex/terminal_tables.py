@@ -9,7 +9,7 @@ def event_rows(events,news,zone,reference=None):
     for kind,records,key in (("Takvim",events,"release_at"),("Haber",news,"published_at")):
         for x in records:
             dt=timestamp(x.get(key));local=dt.astimezone(ZoneInfo(zone)) if dt else None
-            delta=(local-ref).total_seconds() if local else None
+            delta=(dt-ref.astimezone(timezone.utc)).total_seconds() if dt else None
             if kind=="Haber": alert="Yayımlandı" if delta is not None and delta<=0 else "Saat belirsiz"
             elif delta is None: alert="Saat belirsiz"
             elif abs(delta)<=3600: alert="⚠ ±1 saat"
@@ -54,3 +54,82 @@ def evidence_errors(data,research,archive,ops,read_errors):
                     if item.get("errors"): add(key+" / "+sub,item["errors"])
                     if item.get("status") in ("PARTIAL","UNAVAILABLE","UNVERIFIED","UNAVAILABLE_OR_INVALID"): add(key+" / "+sub,item.get("reason") or item["status"])
     return list({(x["Bileşen"],x["Kanıt"]):x for x in found}.values())
+
+# These are context routes, not measured sensitivities or directional signals.
+USD_CHANNELS={
+    "BTC":"USD / likidite ve risk iştahı",
+    "ETH":"USD / likidite ve risk iştahı",
+    "NQ":"USD / faiz ve iskonto oranı",
+    "SPX":"USD / faiz ve büyüme beklentisi",
+    "BRENT":"USD / dolar fiyatlaması ve talep (dolaylı)",
+    "XAU":"USD / reel faiz ve dolar fiyatlaması",
+    "XAG":"USD / reel faiz ve sanayi talebi",
+}
+
+def classify_event(record,kind):
+    """Use structured tags and conservative topic routing; ALL alone is not USD evidence."""
+    import re
+    from .config import ASSETS
+    tags=set(record.get("assets") or [])
+    direct=tags.intersection(ASSETS)
+    code=str(record.get("event","")).upper()
+    title=str(record.get("title",""))
+    publisher=str(record.get("publisher","")).upper()
+    usd="USD" in tags
+    if kind=="Takvim":
+        usd=usd or code in {"CPI","NFP","PPI","PCE","GDP","FOMC","BEA_RELEASE"}
+        if code=="EIA_WPSR": direct.add("BRENT")
+    else:
+        # Official US macro headlines, not arbitrary mentions of dollars or bank enforcement.
+        macro=r"\b(fomc|federal open market committee|monetary policy|economic projections|discount rate meetings|federal funds rate|consumer price index|producer price index|employment situation|nonfarm payrolls?|gross domestic product|personal income and outlays|personal consumption expenditures|pce price index|major economic indicators)\b"
+        if publisher in {"FED","BLS","BEA","TREASURY"} and re.search(macro,title,re.I):
+            usd=True
+        if publisher=="EIA" and re.search(r"\b(crude oil|petroleum|brent|diesel|refiner(?:y|ies)|oil imports?|oil exports?)\b",title,re.I):
+            direct.add("BRENT")
+    return usd,direct
+
+def calendar_tables(events,news,zone,reference=None):
+    """Today through +15 calendar days inclusive, in selected timezone.
+    Future news is not a forecast; exclude impossible future publication timestamps.
+    """
+    from .config import ASSETS
+    ref=(reference or datetime.now(timezone.utc)).astimezone(ZoneInfo(zone))
+    days=[(ref.date()+timedelta(days=n)).isoformat() for n in range(16)]
+    output={key:[] for key in ("USD",*ASSETS)}
+    seen={key:set() for key in output}
+    excluded=0
+    for kind,records,key in (("Takvim",events,"release_at"),("Haber",news,"published_at")):
+        for record in records:
+            dt=timestamp(record.get(key))
+            if dt is None or (kind=="Haber" and dt>ref): continue
+            if dt.astimezone(ref.tzinfo).date().isoformat() not in days: continue
+            row=event_rows([record] if kind=="Takvim" else [],[record] if kind=="Haber" else [],zone,ref)[0]
+            if kind=="Takvim":
+                code=record.get("event")
+                readable={"CPI":"ABD TÜFE (CPI)","PPI":"ABD ÜFE (PPI)","NFP":"ABD istihdam (NFP)",
+                          "FOMC":"Fed faiz kararı (FOMC)","EIA_WPSR":"EIA haftalık petrol stokları"}
+                if code in readable: row["Olay / haber"]=readable[code]+(" · "+record["period"] if record.get("period") else "")
+                elif code=="BEA_RELEASE":
+                    title=str(record.get("title",""))
+                    if "personal income and outlays" in title.lower(): row["Olay / haber"]="ABD kişisel gelir ve harcamalar (PCE) · "+title
+                    elif "gdp" in title.lower(): row["Olay / haber"]="ABD büyüme (GDP) · "+title
+            usd,direct=classify_event(record,kind)
+            if not usd and not direct:
+                excluded+=1
+                continue
+            identity=(kind,dt.isoformat(),str(record.get("event","")),str(record.get("title","")),str(record.get("period","")))
+            if usd and identity not in seen["USD"]:
+                seen["USD"].add(identity)
+                output["USD"].append({**row,"Etki kanalı":"USD / ABD makro"})
+            for a in ASSETS:
+                if a not in direct and not usd: continue
+                if identity in seen[a]: continue
+                seen[a].add(identity)
+                channel="Kaynak / varlık bağlantısı" if a in direct else ""
+                if usd: channel=(channel+" · " if channel else "")+USD_CHANNELS[a]
+                output[a].append({**row,"Etki kanalı":channel,"Uyarı":("⚠ USD bağlantısı · " if usd else "")+row["Uyarı"]})
+    for key,rows in output.items():
+        existing={row["Gün"] for row in rows}
+        rows.extend({"Gün":day,"Saat":"—","Tür":"—","Uyarı":"Kayıt yok","Varlık":"—","Olay / haber":"—","Kaynak":None,"Etki kanalı":"—"} for day in days if day not in existing)
+        rows.sort(key=lambda r:(r["Gün"],r["Saat"],r["Tür"],r["Olay / haber"]))
+    return days,output,excluded

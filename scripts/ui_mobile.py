@@ -56,6 +56,10 @@ def check():
                         page.get_by_role("option",name=name,exact=True).click()
                         page.get_by_text(heading,exact=True).wait_for(timeout=30000)
                         assert page.locator("[data-testid=stException]").count()==0
+                        if name=="Makro / haber":
+                            page.get_by_text("USD — Dolar takvimi ve haberleri",exact=True).wait_for(timeout=30000)
+                            page.get_by_text("Varlığa özel takvim ve haberler",exact=True).wait_for(timeout=30000)
+                            page.screenshot(path=str(out/"synthetic-mobile-calendar.png"),full_page=True)
                         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth+1")
                     page.screenshot(path=str(out/"synthetic-mobile-risk.png"),full_page=True)
                 print(f"PASS: {width}px responsive layout, {cols} columns")

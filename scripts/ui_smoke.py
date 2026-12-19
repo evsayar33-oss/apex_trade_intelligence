@@ -34,6 +34,14 @@ with patch("urllib.request.urlopen",side_effect=fake_urlopen):
                 set_num(name,value)
             next(x for x in at.button if x.label=="Hesapla").click().run();check(at)
             assert any("Kalan net kâr" in m.value for m in at.markdown)
+        if page=="Makro / haber":
+            assert len(at.dataframe)==2
+            usd=at.dataframe[0].value
+            assert len(set(usd["Gün"]))==16
+            assert any("CPI" in x for x in usd["Olay / haber"])
+            assert any("USD bağlantısı" in x for x in at.dataframe[1].value["Uyarı"])
+            at.selectbox(key="event_asset").select("Tümü").run();check(at)
+            assert len(at.dataframe)==8
         if page=="Araştırma":
             at.selectbox(key="research_frame").select("1h").run();check(at)
         print("PASS:",page)

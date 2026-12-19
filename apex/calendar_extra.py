@@ -28,7 +28,7 @@ def parse_bea(html,now,year):
         if not match:continue
         release=pd.Timestamp(f"{match[1]} {year} {match[2]}").tz_localize("America/New_York").tz_convert("UTC")
         name=row[-1]
-        if now<=release<=now+pd.Timedelta(days=45) and re.search(r"GDP|gross domestic product|personal income and outlays",name,re.I):
+        if now-pd.Timedelta(days=1)<=release<=now+pd.Timedelta(days=45) and re.search(r"GDP|gross domestic product|personal income and outlays",name,re.I):
             out.append({"event":"BEA_RELEASE","title":name[:180],"release_at":release.isoformat(),"source":"https://www.bea.gov/news/schedule","basis":"OFFICIAL_BEA_SCHEDULE_YEAR_SCOPED","assets":["ALL"]})
     return out
 
@@ -47,6 +47,6 @@ def parse_eia(html,now):
     for friday in pd.date_range(today-pd.Timedelta(days=7),today+pd.Timedelta(days=45),freq="W-FRI"):
         if friday.year not in years:continue
         release=exceptions.get(friday.date(),(friday+pd.Timedelta(days=5,hours=10,minutes=30)).tz_localize("America/New_York").tz_convert("UTC"))
-        if now<=release<=now+pd.Timedelta(days=45):
+        if now-pd.Timedelta(days=1)<=release<=now+pd.Timedelta(days=45):
             out.append({"event":"EIA_WPSR","period":str(friday.date()),"release_at":release.isoformat(),"source":"https://www.eia.gov/petroleum/supply/weekly/schedule.php","basis":"OFFICIAL_EIA_STANDARD_WITH_PUBLISHED_EXCEPTIONS","assets":["BRENT"]})
     return out
