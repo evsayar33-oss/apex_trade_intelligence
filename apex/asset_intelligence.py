@@ -163,29 +163,44 @@ def _sibling_factors(intel, asset, now):
                 "status": "Emir defteri · spot",
                 "interpretation": "Tek zaman damgalı borsa gözlemi; kalıcı spread veya gerçekleşebilir işlem maliyeti değildir.",
             })
-        bid_depth = _num(book.get("bid_depth_quote_10bps"))
-        ask_depth = _num(book.get("ask_depth_quote_10bps"))
-        if bid_depth is not None and ask_depth is not None:
-            rows.append({
-                "factor": f"Spot emir defteri derinliği · {venue} · ±10 bp",
-                "observation": f"Bid {bid_depth:,.0f} / Ask {ask_depth:,.0f} USDT",
-                "change": "orta fiyattan 10 baz puan içinde",
-                "period": str(book.get("timestamp")),
-                "source": book.get("source"),
-                "status": "Gözlenen derinlik",
-                "interpretation": "Görünen spot miktarının USDT karşılığıdır. Gizli likiditeyi, iptalleri veya gerçekleşebilir fill miktarını göstermez.",
-            })
-        imbalance = _num(book.get("imbalance_10bps"))
-        if imbalance is not None:
-            rows.append({
-                "factor": f"Spot derinlik dengesizliği · {venue} · ±10 bp",
-                "observation": f"{imbalance * 100:+.1f}%",
-                "change": "bid derinliği eksi ask derinliği / toplam",
-                "period": str(book.get("timestamp")),
-                "source": book.get("source"),
-                "status": "Gözlenen derinlik",
-                "interpretation": "Pozitif değer bid tarafında daha fazla görünen derinliktir. Gelecek fiyat yönü veya agresif işlem akışı değildir.",
-            })
+        for band in (10, 25):
+            bid_depth = _num(book.get(f"bid_depth_quote_{band}bps"))
+            ask_depth = _num(book.get(f"ask_depth_quote_{band}bps"))
+            if bid_depth is not None and ask_depth is not None:
+                rows.append({
+                    "factor": f"Spot emir defteri derinliği · {venue} · ±{band} bp",
+                    "observation": f"Bid {bid_depth:,.0f} / Ask {ask_depth:,.0f} USDT",
+                    "change": f"orta fiyattan {band} baz puan içinde",
+                    "period": str(book.get("timestamp")),
+                    "source": book.get("source"),
+                    "status": "Gözlenen derinlik",
+                    "interpretation": "Görünen spot miktarının USDT karşılığıdır. Gizli likiditeyi, iptalleri veya gerçekleşebilir fill miktarını göstermez.",
+                })
+            imbalance = _num(book.get(f"imbalance_{band}bps"))
+            if imbalance is not None:
+                rows.append({
+                    "factor": f"Spot derinlik dengesizliği · {venue} · ±{band} bp",
+                    "observation": f"{imbalance * 100:+.1f}%",
+                    "change": "bid derinliği eksi ask derinliği / toplam",
+                    "period": str(book.get("timestamp")),
+                    "source": book.get("source"),
+                    "status": "Gözlenen derinlik",
+                    "interpretation": "Pozitif değer bid tarafında daha fazla görünen derinliktir. Gelecek fiyat yönü veya agresif işlem akışı değildir.",
+                })
+        for notional in (10_000, 50_000):
+            for side, label in (("buy", "alış"), ("sell", "satış")):
+                impact = _num(book.get(f"{side}_impact_quote_{notional}_bps"))
+                if impact is None:
+                    continue
+                rows.append({
+                    "factor": f"Teorik spot fiyat etkisi · {venue} · {notional:,} USDT {label}",
+                    "observation": f"{impact:.2f} baz puan",
+                    "change": "tek snapshot üzerinde görünen seviyeler süpürülerek hesaplandı",
+                    "period": str(book.get("timestamp")),
+                    "source": book.get("source"),
+                    "status": "Teorik piyasa etkisi",
+                    "interpretation": "Komisyon öncesi, emir gönderilmeden hesaplanan anlık defter tahminidir. Emir iptali, gizli likidite, gecikme ve gerçek fill sonucu dahil değildir.",
+                })
     return rows
 
 
