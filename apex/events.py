@@ -29,7 +29,7 @@ def calendar(budget,now):
     for key,(title,url) in BLS_SCHEDULES.items():
         try:
             for period,date in parse_bls(budget.read(url).decode("utf-8-sig"),title).items():
-                if now<=date<=now+pd.Timedelta(days=45):
+                if now-pd.Timedelta(days=1)<=date<=now+pd.Timedelta(days=45):
                     items.append({"event":key,"period":period,"release_at":date.isoformat(),"source":url,"basis":"OFFICIAL_BLS_SCHEDULE","assets":["ALL"]})
         except (Unavailable,ValueError,UnicodeError) as e:errors[key]=str(e)
     from .calendar_extra import parse_bea,parse_eia
@@ -50,7 +50,7 @@ def calendar(budget,now):
     # Pinned Tier1 reviewed policy dates; time convention is indicative, not a live schedule verification.
     for day in FOMC_DATES:
         date=pd.Timestamp(day+" 14:00",tz="America/New_York").tz_convert("UTC")
-        if now<=date<=now+pd.Timedelta(days=45):
+        if now-pd.Timedelta(days=1)<=date<=now+pd.Timedelta(days=45):
             items.append({"event":"FOMC","release_at":date.isoformat(),"source":"https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm","basis":"PINNED_DATE_EXPECTED_CLOCK_VERIFY_OFFICIAL","assets":["ALL"]})
     return {"status":"PARTIAL" if items else "UNAVAILABLE","events":sorted(items,key=lambda x:x["release_at"]),"errors":errors,
             "reason":"Official BLS/EIA/BEA where available; FOMC expected clock and unscheduled events not comprehensively verified"}

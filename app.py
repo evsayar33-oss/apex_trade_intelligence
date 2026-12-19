@@ -245,38 +245,31 @@ elif nav=="Makro / haber":
     consensus=intel.get("consensus",{});cal=intel.get("calendar",{})
     st.subheader("Ekonomik takvim")
     st.caption("Takvim: "+label(cal.get("status"))+" · Beklentiler: "+label(consensus.get("status"))+" · Saatler aşağıda seçilen saat diliminde")
-    target=st.selectbox("Varlığa göre filtrele",["Tümü"]+list(ASSETS),key="event_asset")
-    events=[e for e in cal.get("events",[]) if target=="Tümü" or target in e.get("assets",[]) or "ALL" in e.get("assets",[])]
-    from apex.terminal_tables import event_rows
-    from datetime import datetime, timezone, timedelta
-    from zoneinfo import ZoneInfo
+    from apex.terminal_tables import calendar_tables
     zone=st.selectbox("Saat dilimi",["Europe/Nicosia","Europe/Istanbul","UTC","America/New_York"])
-    st.caption("±1 saat: zaman penceresi uyarısıdır; olay etkisi veya yön tahmini değildir. Haberler yayımlanan başlıklardır.")
-    news=[n for n in intel.get("news",[]) if target=="Tümü" or target in n.get("assets",[]) or "ALL" in n.get("assets",[])]
-    records=event_rows(events,news,zone)
-    if records:
-        df=pd.DataFrame(records)
-        dates=sorted(df["Gün"].unique())
-        view=st.selectbox("Görünüm",["Son 7 gün + yaklaşan","Bugün + yaklaşan","Tüm kayıtlar","Belirli günler"])
-        today=datetime.now(ZoneInfo(zone)).date()
-        if view=="Belirli günler":
-            selection=st.multiselect("Gün seç",dates)
-            if selection: df=df[df["Gün"].isin(selection)]
-        elif view!="Tüm kayıtlar":
-            cutoff=(today-timedelta(days=6) if view=="Son 7 gün + yaklaşan" else today).isoformat()
-            df=df[(df["Gün"]>=cutoff)&(df["Gün"]!="Bilinmiyor")]
-        if df.empty: st.caption("Bu görünümde kayıt yok; diğer filtreleri kontrol edin.")
-        daily=df.groupby(["Gün","Tür"]).size().unstack(fill_value=0)
-        z=[[int(daily.loc[d,k]) if k in daily else 0 for k in ("Takvim","Haber")] for d in daily.index]
-        fig=go.Figure(go.Heatmap(z=z,x=["Takvim","Haber"],y=list(daily.index),text=z,texttemplate="%{text}",colorscale=[[0,"#25364a"],[1,"#329d84"]],showscale=False))
-        fig.update_yaxes(autorange="reversed")
-        if len(daily): chart(fig,min(520,max(180,35*len(daily)+55)))
-        st.caption("Sayılar kayıt adetleridir; 0, kaynakta olay bulunmadığını değil görüntülenen kayıtta olmadığını belirtir.")
-        for day,g in df.groupby("Gün",sort=True):
-            st.markdown("**"+day+"**")
-            st.dataframe(g[["Saat","Tür","Uyarı","Varlık","Olay / haber","Kaynak"]],hide_index=True,use_container_width=True,
-                column_config={"Kaynak":st.column_config.LinkColumn("Kaynak",display_text="Aç"),"Olay / haber":st.column_config.TextColumn("Olay / haber",width="large")})
-    else: st.info("Seçilen filtre için olay / haber kaydı yok.")
+    events=cal.get("events",[])
+    news=intel.get("news",[])
+    days,tables,excluded=calendar_tables(events,news,zone)
+    st.caption(f"{days[0]} – {days[-1]} · bugün + gelecek 15 gün · {zone}")
+    st.caption("Takvim planlanan olayları; haberler yalnız yayımlanmış başlıkları gösterir. USD bağlantısı potansiyel etki kanalıdır, yön veya kesin etki tahmini değildir.")
+    if cal.get("status")!="VERIFIED": st.warning("Takvim kaynak kapsamı eksik veya doğrulanmadı. Kayıt yok = veri setinde kayıt yok; olay olmadığı anlamına gelmez.")
+    if not fresh: st.warning("Piyasa snapshot'ı eski veya eksik; takvim ve haber güncelliği garanti edilmez.")
+    def display_calendar(key):
+        rows=tables[key]
+        df=pd.DataFrame(rows)
+        st.dataframe(df[["Gün","Saat","Olay / haber","Uyarı","Tür","Etki kanalı","Kaynak"]],hide_index=True,use_container_width=True,
+            height=510,column_config={"Gün":st.column_config.TextColumn("Gün",width="small"),"Saat":st.column_config.TextColumn("Saat",width="small"),"Kaynak":st.column_config.LinkColumn("Kaynak",display_text="Aç"),
+                                      "Olay / haber":st.column_config.TextColumn("Olay / haber",width="medium"),
+                                      "Etki kanalı":st.column_config.TextColumn("Etki kanalı",width="medium")})
+        st.caption("±1 saat uyarısı zaman penceresidir; gerçekleşme veya fiyat yönü kanıtı değildir.")
+    st.subheader("USD — Dolar takvimi ve haberleri")
+    display_calendar("USD")
+    st.subheader("Varlığa özel takvim ve haberler")
+    target=st.selectbox("Varlık takvimi",list(ASSETS)+["Tümü"],key="event_asset",format_func=lambda x:x+" · "+ASSET_NAMES[x] if x in ASSETS else "Tümü")
+    for a in (list(ASSETS) if target=="Tümü" else [target]):
+        st.markdown("**"+a+" · "+ASSET_NAMES[a]+"**")
+        display_calendar(a)
+    if excluded: st.caption(f"İlişkisi açıkça sınıflandırılmayan {excluded} kayıt tabloya alınmadı; ham kanıtta görülebilir.")
     details("Makro, resmî açıklama, beklenti ve takvim kanıtı",{"macro":macro,"official":official,"consensus":consensus,"calendar":cal,"news":news})
 
 elif nav=="Akış ve korelasyon":
