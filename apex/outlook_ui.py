@@ -24,9 +24,22 @@ def matrix(rows,frame):
     for asset,f in rows.items():
         name,color=DIRECTIONS.get(f.get("direction"),DIRECTIONS["unknown"])
         level=LEVELS.get(f.get("move_level"),"Veri yok")
-        expected=fmt(f.get("median_pct"),2)+"%" if f else "—"
-        parts.append(f'<tr><th scope="row">{esc(asset)}</th><td><strong style="color:{color}">{esc(name)}</strong></td><td><strong style="color:#b5c8e8">{esc(level)}</strong><small>{esc(expected)}</small></td></tr>')
-    return '<table class="apex-matrix" style="font-size:.86rem"><thead><tr><th>Varlık</th><th>Yön hipotezi</th><th>Hareket gücü · medyan %</th></tr></thead><tbody>'+"".join(parts)+'</tbody></table>'
+        if f:
+            direction_evidence = ""
+            lower = number(f.get("direction_test_wilson_lower"))
+            if lower is not None and f.get("test_n"):
+                direction_evidence = f"<small>Test: {int(f.get('test_hits',0))}/{int(f['test_n'])} · Wilson %95 alt sınır: {lower*100:.1f}%</small>"
+            elif f.get("direction") in ("unknown","neutral"):
+                direction_evidence = "<small>Yön kanıtı yetersiz / zayıf trend</small>"
+            move_evidence = (
+                f"Medyan {fmt(f.get('median_pct'),2)}% · P80 {fmt(f.get('upper_pct'),2)}% · "
+                f"{fmt(f.get('relative'),2)}× normal"
+            )
+        else:
+            direction_evidence = ""
+            move_evidence = "—"
+        parts.append(f'<tr><th scope="row">{esc(asset)}</th><td><strong style="color:{color}">{esc(name)}</strong>{direction_evidence}</td><td><strong style="color:#b5c8e8">{esc(level)}</strong><small>{esc(move_evidence)}</small></td></tr>')
+    return '<table class="apex-matrix" style="font-size:.86rem"><thead><tr><th>Varlık</th><th>Yön hipotezi · tarihsel test</th><th>Hareket gücü · medyan / P80 / normal</th></tr></thead><tbody>'+"".join(parts)+'</tbody></table>'
 
 def render(st,monitor,intel,assets,now):
     st.subheader("Hareket beklentisi")
@@ -40,7 +53,7 @@ def render(st,monitor,intel,assets,now):
     if usd.get("version")!=VERSION or usd.get("status")!="RESEARCH_ESTIMATE":usd={}
     rows={"USD":usd,**rows}
     st.markdown(matrix(rows,frame),unsafe_allow_html=True)
-    st.caption("Hareket: tahmini mutlak kapanış farkı (medyan), kendi tarihsel normaline göre. USD: günlük geniş dolar endeksi, gecikmeli referans; 1h/4h yok.")
+    st.caption("Yön hipotezi ve hareket gücü ayrı ölçülür. Yönün Wilson alt sınırı tarihsel test güven aralığıdır; ileri başarı olasılığı değildir. Hareket gücü medyan mutlak hareket, P80 üst aralığı ve tarihsel normal katsayısını gösterir. USD: günlük geniş dolar endeksi, gecikmeli referans; 1h/4h yok.")
     asset=st.selectbox("Analiz edilecek varlık",list(rows),key="flow_asset")
     f=rows[asset];record=book.get(asset,{})
     st.subheader(asset+" · Beklentinin nedenleri")
@@ -92,5 +105,25 @@ def render(st,monitor,intel,assets,now):
             column_config={"Kaynak":st.column_config.LinkColumn("Kaynak",display_text="Aç")})
     else:
         st.info("Bu varlık için taze ve doğrulanabilir ek faktör kaydı bulunmuyor. Likidite derinliği veya emir defteri verisi yoksa tahmin edilmez.")
-    st.caption("Likidite kapsamı: spread, emir defteri derinliği, alış-satış dengesizliği, işlem hacmi ve tahmini slippage yalnız kaynakta gerçekten ölçülmüşse gösterilir. Şu an bu tabloda yalnız mevcut kayıtlardaki doğrulanabilir faktörler yer alır.")
+    st.caption("Likidite kapsamı: spread, emir defteri derinliği, alış-satış dengesizliği, işlem hacmi ve tahmini slippage yalnız kaynakta gerçekten ölçülmüşse gösterilir. ETF akışları varlık vekilidir; emir defteri likiditesi değildir.")
+    sibling = (intel.get("sibling_sources") or {}).get("sources") or {}
+    source_labels = {
+        "global_capital_rotation": "Global Capital Radar ETF akışları",
+        "global_capital_usd": "Global Capital Radar makro likidite",
+        "quant_superlab_usd": "Quant Superlab faiz / USD bağlamı",
+    }
+    source_status = []
+    needs_attention = []
+    for key, title in source_labels.items():
+        item = sibling.get(key) or {}
+        state = item.get("status", "UNAVAILABLE")
+        data = item.get("data") or {}
+        seen = data.get("observed_at") or "tarih yok"
+        source_status.append(f"{title}: {state} · {seen}")
+        if state in ("UNAVAILABLE", "STALE_CACHE"):
+            needs_attention.append(title)
+    if source_status:
+        st.caption("Harici araştırma kaynakları · " + " | ".join(source_status))
+    if needs_attention:
+        st.warning("Harici kaynak yenilemesi tamamlanmadı: " + ", ".join(needs_attention) + ". Eski veri yeni gözlem gibi kullanılmaz.")
     return asset

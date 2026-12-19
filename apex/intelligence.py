@@ -162,5 +162,7 @@ def collect(budget,now):
     result["etf_flows"]=etf_collect(budget,now)
     from .official import official
     result["official"]=official(budget,now)
+    from .liquidity import collect_order_books
+    result["order_books"]=collect_order_books(budget,now)
     result["observed_at"]=now_utc().isoformat()
     return result

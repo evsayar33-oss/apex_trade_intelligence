@@ -44,7 +44,7 @@ def evidence_errors(data,research,archive,ops,read_errors):
     for item in research.get("outcomes",[]):
         if item.get("status") not in ("MEASURED","OBSERVED","SUCCESS"): add("Araştırma / "+str(item.get("asset"))+" "+str(item.get("frame")),item.get("error") or item.get("status"))
     if archive.get("status") not in (None,"OBSERVED","SUCCESS","MEASURED"): add("Arşiv / "+str(archive.get("key","—")),archive.get("error") or archive.get("status"))
-    for key in ("calendar","consensus","flow","chain","derivatives","official","etf_flows","positioning"):
+    for key in ("calendar","consensus","flow","chain","derivatives","official","etf_flows","positioning","order_books","sibling_sources"):
         val=data.get("intelligence",{}).get(key,{})
         if isinstance(val,dict):
             if val.get("status") in ("PARTIAL","UNAVAILABLE","UNVERIFIED"): add(key,val.get("status"))
@@ -52,7 +52,11 @@ def evidence_errors(data,research,archive,ops,read_errors):
             for sub,item in val.items():
                 if isinstance(item,dict):
                     if item.get("errors"): add(key+" / "+sub,item["errors"])
-                    if item.get("status") in ("PARTIAL","UNAVAILABLE","UNVERIFIED","UNAVAILABLE_OR_INVALID"): add(key+" / "+sub,item.get("reason") or item["status"])
+                    if item.get("status") in ("PARTIAL","UNAVAILABLE","UNVERIFIED","UNAVAILABLE_OR_INVALID","STALE_CACHE"): add(key+" / "+sub,item.get("reason") or item["status"])
+    sibling_sources = data.get("intelligence",{}).get("sibling_sources",{}).get("sources",{})
+    for name,source in sibling_sources.items():
+        if isinstance(source,dict) and source.get("status") in ("UNAVAILABLE","STALE_CACHE"):
+            add("Harici repo / "+name,source.get("error") or source.get("status"))
     return list({(x["Bileşen"],x["Kanıt"]):x for x in found}.values())
 
 # These are context routes, not measured sensitivities or directional signals.
@@ -77,7 +81,7 @@ def classify_event(record,kind):
     publisher=str(record.get("publisher","")).upper()
     usd="USD" in tags
     if kind=="Takvim":
-        usd=usd or code in {"CPI","NFP","PPI","PCE","GDP","FOMC","BEA_RELEASE"}
+        usd=usd or code in {"CPI","NFP","PPI","JOLTS","US_RETAIL_SALES","PCE","GDP","FOMC","BEA_RELEASE"}
         if code=="EIA_WPSR": direct.add("BRENT")
     else:
         # Official US macro headlines, not arbitrary mentions of dollars or bank enforcement.

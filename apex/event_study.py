@@ -17,7 +17,8 @@ GRACE = 3 * HOUR
 LOCK_WINDOW = pd.Timedelta(minutes=45)
 MAX_BASE_AGE = pd.Timedelta(minutes=90)
 OFFICIAL = {"OFFICIAL_BLS_SCHEDULE", "OFFICIAL_BEA_SCHEDULE_YEAR_SCOPED",
-            "OFFICIAL_EIA_STANDARD_WITH_PUBLISHED_EXCEPTIONS"}
+            "OFFICIAL_EIA_STANDARD_WITH_PUBLISHED_EXCEPTIONS",
+            "OFFICIAL_CENSUS_ADVANCE_RETAIL_SCHEDULE"}
 
 def stamp(value):
     try:
@@ -33,7 +34,7 @@ def event_identity(event):
     if code == "BEA_RELEASE":
         title = str(event.get("title", "")).lower()
         code = "PCE" if "personal income and outlays" in title else "GDP" if ("gdp" in title or "gross domestic product" in title) else None
-    if code not in {"CPI","NFP","PPI","PCE","GDP","EIA_WPSR","FOMC"}: return None
+    if code not in {"CPI","NFP","PPI","JOLTS","US_RETAIL_SALES","PCE","GDP","EIA_WPSR","FOMC"}: return None
     assets = ["BRENT"] if code == "EIA_WPSR" else list(ASSETS)
     return {"id":digest([code,at.isoformat(),str(event.get("period",event.get("title",""))),str(event.get("source",""))]), "family":code, "release_at":at.isoformat(),
             "period":str(event.get("period",event.get("title",""))), "source":str(event.get("source","")),

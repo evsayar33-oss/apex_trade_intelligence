@@ -18,6 +18,9 @@ class OutlookTests(unittest.TestCase):
             self.assertEqual(row["horizon"],h)
             self.assertGreater(row["upper_pct"],row["median_pct"])
             self.assertGreater(row["magnitude_test_n"],0)
+            if row["direction"] in ("up","down"):
+                self.assertIsNotNone(row["direction_test_wilson_lower"])
+                self.assertGreaterEqual(row["direction_test_wilson_lower"], .5)
             self.assertTrue(row["lower_price"]<row["anchor_price"]<row["upper_price"])
         self.assertLess(f["4h"]["n"],f["1h"]["n"])
     def test_no_fill_gap_and_short_history(self):
@@ -29,9 +32,12 @@ class OutlookTests(unittest.TestCase):
         f=estimate(c.iloc[:-10],1,True)
         changed=c.copy();changed.iloc[-10:]*=2
         self.assertEqual(f,estimate(changed.iloc[:-10],1,True))
-        html=matrix({"BTC":{"direction":"up","move_level":"very_high","median_pct":2},"ETH":{"direction":"down"},"NQ":{"direction":"neutral"},"XAU":{}},"1h")
+        html=matrix({"BTC":{"direction":"up","move_level":"very_high","median_pct":2,"upper_pct":4,"relative":1.8,"test_hits":65,"test_n":90,"direction_test_wilson_lower":.62},"ETH":{"direction":"down"},"NQ":{"direction":"neutral"},"XAU":{}},"1h")
         self.assertIn("#5ce1b3",html);self.assertIn("#ff8493",html);self.assertIn("#f6cb73",html);self.assertIn("Belirsiz",html)
         self.assertIn("Çok güçlü",html)
+        self.assertIn("Wilson %95 alt sınır",html)
+        self.assertIn("P80 4.00%",html)
+        self.assertIn("1.80× normal",html)
     def test_expired_not_neutral(self):
         r={"status":"OBSERVED","data":{"frame":"1h","last_closed":NOW.isoformat(),"observed_at":NOW.isoformat()},"outlook":forecasts(prices(),"1h")}
         self.assertTrue(active(r,"1h",NOW))
