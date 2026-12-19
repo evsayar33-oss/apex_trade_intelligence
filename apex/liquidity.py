@@ -131,18 +131,30 @@ def _bybit(asset, budget, now):
                         book.get("ts"), now, url)
 
 
+def _gate(asset, budget, now):
+    instrument = asset + "_USDT"
+    url = "https://api.gateio.ws/api/v4/spot/order_book?" + urlencode({
+        "currency_pair": instrument, "limit": 50,
+    })
+    book = budget.json(url)
+    if not isinstance(book, dict) or book.get("current") is None or book.get("update") is None:
+        raise Unavailable("Gate.io order book response schema")
+    return measure_book(asset, "gate", instrument, book.get("asks"), book.get("bids"),
+                        book.get("update"), now, url)
+
+
 def collect_order_books(budget, now):
-    """Collect four independent spot snapshots without aggregating venues."""
+    """Collect up to three independent spot venue snapshots without aggregation."""
     output = {}
     for asset in ("BTC", "ETH"):
         books, errors = [], {}
-        for venue, adapter in (("okx", _okx), ("bybit", _bybit)):
+        for venue, adapter in (("okx", _okx), ("bybit", _bybit), ("gate", _gate)):
             try:
                 books.append(adapter(asset, budget, now))
             except (Unavailable, ValueError, TypeError, KeyError, IndexError, RuntimeError) as error:
                 errors[venue] = str(error)
         output[asset] = {
-            "status": "OBSERVED" if len(books) == 2 else "PARTIAL" if books else "UNAVAILABLE",
+            "status": "OBSERVED" if len(books) >= 2 else "PARTIAL" if books else "UNAVAILABLE",
             "observed_at": now.isoformat(),
             "venues_observed": len(books),
             "snapshots": books,
