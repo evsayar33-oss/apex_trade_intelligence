@@ -77,7 +77,7 @@ def classify_event(record,kind):
     publisher=str(record.get("publisher","")).upper()
     usd="USD" in tags
     if kind=="Takvim":
-        usd=usd or code in {"CPI","NFP","PPI","PCE","GDP","FOMC","BEA_RELEASE"}
+        usd=usd or code in {"CPI","NFP","PPI","JOLTS","US_RETAIL_SALES","PCE","GDP","FOMC","BEA_RELEASE"}
         if code=="EIA_WPSR": direct.add("BRENT")
     else:
         # Official US macro headlines, not arbitrary mentions of dollars or bank enforcement.
