@@ -61,7 +61,7 @@ class MonitorTests(unittest.TestCase):
                     }
                 legacy["daily_attempts"][asset]={
                     "day":NOW.date().isoformat(),
-                    "at":(NOW-pd.Timedelta(hours=2)).isoformat(),
+                    "at":(NOW-pd.Timedelta(hours=7 if asset=="XAG" else 2)).isoformat(),
                     "count":1,
                     "status":"UNAVAILABLE" if asset=="XAG" else "OBSERVED",
                     **({"reason":"yahoo: request budget"} if asset=="XAG" else {}),
