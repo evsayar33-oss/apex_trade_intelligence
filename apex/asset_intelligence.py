@@ -35,6 +35,96 @@ def _fresh(value, now, days):
     except (TypeError,ValueError):
         return False
 
+def _sibling_source(intel, name, now):
+    sources = (intel.get("sibling_sources") or {}).get("sources") or {}
+    record = sources.get(name) or {}
+    data = record.get("data")
+    if not isinstance(data, dict) or not _fresh(data.get("observed_at"), now, 3):
+        return None
+    return record, data
+
+
+def _sibling_factors(intel, asset, now):
+    """Add publisher-sourced cross-repo context without turning it into a signal."""
+    rows = []
+    rotation = _sibling_source(intel, "global_capital_rotation", now)
+    if rotation:
+        record, data = rotation
+        item = (data.get("assets") or {}).get(asset) or {}
+        for horizon, flow in (item.get("horizons") or {}).items():
+            amount = _num(flow.get("net_usd_m"))
+            if amount is None:
+                continue
+            percentile = _num(flow.get("magnitude_percentile"))
+            count = int(flow.get("reference_count") or 0)
+            aum = _num(flow.get("flow_aum_pct"))
+            details = []
+            if percentile is not None:
+                details.append(f"geçmiş dağılım yüzdeliği {percentile:.1f}")
+            if count:
+                details.append(f"n={count}")
+            if aum is not None:
+                details.append(f"AUM %{aum:+.2f}")
+            cache_note = " · önbellek" if record.get("status") == "CACHED" else (
+                " · yenileme hatası, son kayıt" if record.get("status") == "STALE_CACHE" else "")
+            rows.append({
+                "factor": f"ETF vekil akışı · {flow.get('label', horizon)} · {item.get('proxy')}",
+                "observation": f"{amount:+,.1f} milyon USD",
+                "change": " · ".join(details) if details else "güç ölçümü yok",
+                "period": str(flow.get("flow_asof") or data.get("observed_at")),
+                "source": data.get("source"),
+                "status": "GCR araştırma" + cache_note,
+                "interpretation": (
+                    "ETF pay/NAV kaynaklı akış tahmini; spot veya vadeli piyasanın tamamı değildir. "
+                    "Sermaye akışı gözlemidir, dayanak varlığın fiyat yönü veya emir defteri likiditesi değildir."
+                ),
+            })
+
+    usd = _sibling_source(intel, "global_capital_usd", now)
+    if usd:
+        record, data = usd
+        features = data.get("features") or {}
+        for key, title, suffix, meaning in (
+            ("net_liquidity_28d_pct", "ABD net likidite vekili · 28 gün", "%", "Rezerv, Hazine hesabı ve ters repo bileşenlerinden türetilen makro vekil; borsa emir defteri derinliği değildir."),
+            ("flow_7d_pct", "ABD bono / fon akışı vekili · 7 gün", "%", "Fon/bono akış bağlamı; aynı yatırımcının bu varlığı aldığı veya sattığı anlamına gelmez."),
+            ("flow_30d_pct", "ABD bono / fon akışı vekili · 30 gün", "%", "Makro fon akışı bağlamı; varlığa özel pozisyon akışı değildir."),
+            ("real_yield_10y", "ABD 10 yıllık reel getiri", "%", "Reel faiz fırsat maliyeti bağlamı; tek başına fiyat yönü vermez."),
+            ("real_yield_change_7d", "ABD reel getiri değişimi · 7 gün", " yüzde puan", "Güncel vintage faiz değişimi; tarihsel yayın anı revizyonları doğrulanmış değildir."),
+        ):
+            value = _num(features.get(key))
+            if value is None:
+                continue
+            rows.append({
+                "factor": title, "observation": f"{value:+.3f}{suffix}",
+                "change": "kaynak özeti", "period": str(data.get("observed_at")),
+                "source": data.get("source"), "status": "GCR makro · araştırma",
+                "interpretation": meaning + " Fiyat tahminine doğrudan katsayı eklenmez.",
+            })
+
+    superlab = _sibling_source(intel, "quant_superlab_usd", now)
+    if superlab:
+        record, data = superlab
+        market = data.get("market") or {}
+        for key, field, title, meaning, unit in (
+            ("nominal_treasury", "nominal_2y_pct", "ABD nominal 2 yıllık tahvil getirisi", "Kısa vadeli iskonto ve politika beklentisi bağlamı; piyasa konsensüsü değildir.", "%"),
+            ("real_treasury", "real_10y_pct", "ABD reel 10 yıllık tahvil getirisi", "Reel faiz fırsat maliyeti bağlamı; yön sinyali değildir.", "%"),
+            ("fx_ecb", "proxy_return_5d_pct", "ECB dört dövizli USD vekili · 5 gün", "DXY değildir. EUR, JPY, GBP ve CHF ağırlıklı çapraz kur vekilidir.", "%"),
+        ):
+            block = market.get(key) or {}
+            value = _num(block.get(field))
+            if value is None:
+                continue
+            rows.append({
+                "factor": title, "observation": f"{value:+.3f}{unit}",
+                "change": str(block.get("date") or data.get("observed_at")),
+                "period": str(block.get("date") or data.get("observed_at")),
+                "source": block.get("source") or data.get("source"),
+                "status": "Superlab · makro bağlam",
+                "interpretation": meaning + " Doğrulanmış fiyat beklentisi veya emir akışı değildir.",
+            })
+    return rows
+
+
 def asset_factors(intel, asset, now, record=None):
     """Return sourced evidence rows, not a directional score."""
     rows=[]
@@ -84,6 +174,7 @@ def asset_factors(intel, asset, now, record=None):
                              "observation":f"{val:.0f}/100","change":f"n={int(n)}",
                              "period":str(obj.get("period") or "son ölçüm"),"source":obj.get("source"),
                              "status":"Gözlem","interpretation":"Gerçekleşen ölçüm; gelecek yön tahmini değildir."})
+    rows.extend(_sibling_factors(intel, asset, now))
     return rows
 
 def correlation_diagnostics(series, min_pairs=60, max_lag=3):
