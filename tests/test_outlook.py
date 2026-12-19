@@ -36,8 +36,8 @@ class OutlookTests(unittest.TestCase):
         self.assertIn("#5ce1b3",html);self.assertIn("#ff8493",html);self.assertIn("#f6cb73",html);self.assertIn("Belirsiz",html)
         self.assertIn("Çok güçlü",html)
         self.assertIn("Wilson %95 alt sınır",html)
-        self.assertIn("P80 4%",html)
-        self.assertIn("1.8× normal",html)
+        self.assertIn("P80 4.00%",html)
+        self.assertIn("1.80× normal",html)
     def test_expired_not_neutral(self):
         r={"status":"OBSERVED","data":{"frame":"1h","last_closed":NOW.isoformat(),"observed_at":NOW.isoformat()},"outlook":forecasts(prices(),"1h")}
         self.assertTrue(active(r,"1h",NOW))
