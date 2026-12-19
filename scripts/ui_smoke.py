@@ -47,6 +47,11 @@ with patch("urllib.request.urlopen",side_effect=fake_urlopen):
             assert any("USD bağlantısı" in x for x in at.dataframe[1].value["Uyarı"])
             at.selectbox(key="event_asset").select("Tümü").run();check(at)
             assert len(at.dataframe)==8
+        if page=="Akış ve korelasyon":
+            assert any("Stres kaynak kapsamı" in m.value for m in at.markdown)
+            assert any("88/100" in m.value for m in at.markdown)
+            at.selectbox(key="flow_asset").select("XAU").run();check(at)
+            at.selectbox(key="corr_asset").select("BTC").run();check(at)
         if page=="Araştırma":
             at.selectbox(key="research_frame").select("1h").run();check(at)
         print("PASS:",page)

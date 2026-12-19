@@ -56,13 +56,16 @@ def check():
                         page.get_by_role("option",name=name,exact=True).click()
                         page.get_by_text(heading,exact=True).wait_for(timeout=30000)
                         assert page.locator("[data-testid=stException]").count()==0
+                        if name=="Akış ve korelasyon":
+                            page.get_by_text("Piyasa stresi ve dolar baskısı",exact=True).wait_for(timeout=30000)
+                            page.screenshot(path=str(out/"synthetic-mobile-flow.png"),full_page=True)
                         if name=="Makro / haber":
                             page.get_by_text("USD — Dolar takvimi ve haberleri",exact=True).wait_for(timeout=30000)
                             page.get_by_text("Varlığa özel takvim ve haberler",exact=True).wait_for(timeout=30000)
                             page.locator(".apex-day").nth(15).wait_for(timeout=30000)
                             assert page.locator(".apex-days").evaluate("(el)=>getComputedStyle(el).gridTemplateColumns.split(' ').length")==4
                             assert page.locator(".apex-event").first.is_visible()
-                            assert page.locator(".apex-matrix").count()==2
+                            assert page.locator(".apex-matrix").count()==4
                             assert page.locator(".apex-day,.apex-event").evaluate_all("(els)=>els.every(e=>e.getBoundingClientRect().right<=innerWidth+1 && e.getBoundingClientRect().left>=-1)")
                             page.screenshot(path=str(out/"synthetic-mobile-calendar.png"),full_page=True)
                         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth+1")

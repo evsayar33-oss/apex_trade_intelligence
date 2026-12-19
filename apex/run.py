@@ -55,6 +55,8 @@ def execute(root,mode,cells,limit,now=None):
                 "research":{"cells":state["cells"],"paper_summary":state["paper_summary"]}}
         append_receipt(root,"market",{"observed_at":now.isoformat(),"assets":[{k:v for k,v in x.items() if k!="chart"} for x in overview],"health":health})
         atomic(root/"latest.json",status)
+        from .regime_monitor import cycle as regime_cycle
+        regime_cycle(root,observations,now_utc())
     else:
         all_cells=[(a,f) for f in RESEARCH_FRAMES for a in ASSETS]
         outcomes=[]

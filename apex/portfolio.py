@@ -14,7 +14,7 @@ def cross_market(observations):
             if len(df)<30 or df.x.std()==0 or df.y.std()==0:continue
             co=float(df.x.corr(df.y))
             if np.isfinite(co):
-                pairs.append({"a":a.asset,"b":b.asset,"correlation":co,"observations":len(df),
+                pairs.append({"a":a.asset,"b":b.asset,"correlation":co,"observations":len(df),"first_aligned":df.index[0].isoformat(),"last_aligned":df.index[-1].isoformat(),
                               "concentration_warning":abs(co)>=.75,"basis":"ALIGNED_REFERENCE_RETURNS_NOT_POSITION_EXPOSURE"})
     return {"status":"OBSERVED" if pairs else "INSUFFICIENT_ALIGNED_DATA","pairs":pairs}
 

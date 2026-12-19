@@ -16,7 +16,7 @@ LABELS = {
     "REGIME_RISK_OR_UNKNOWN":"Riskli veya bilinmeyen rejim", "EVENT_CALENDAR_UNVERIFIED":"Olay takvimi doğrulanmadı",
     "NO_INDEPENDENT_ACCEPTANCE":"Bağımsız onay yok", "NO_CURRENT_SETUP":"Güncel kurulum yok",
     "STALE":"Eski veri", "SPOT_SHORT_NOT_EXECUTABLE":"Spot kısa pozisyon uygulanamaz",
-    "trend":"Trend", "range":"Yatay", "stress":"Stres", "unknown":"Bilinmiyor",
+    "trend":"Trend", "calm":"Sakin", "range":"Yatay", "stress":"Stres", "unknown":"Bilinmiyor",
     "LONG":"Uzun", "SHORT":"Kısa", "shadow":"Gölge test", "paper":"Kağıt test",
     "WITHIN_USER_BUDGET":"Bütçe içinde", "OVER_BUDGET":"Bütçe aşıldı",
 }
