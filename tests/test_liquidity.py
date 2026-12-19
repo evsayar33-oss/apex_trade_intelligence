@@ -28,6 +28,13 @@ class FakeBudget:
                 "a": [["100.1", "10"], ["100.2", "15"]],
                 "b": [["99.9", "10"], ["99.8", "15"]],
             }}
+        if "gateio.ws" in url:
+            return {
+                "current": int(self.now.timestamp() * 1000),
+                "update": int(self.now.timestamp() * 1000),
+                "asks": [["100.1", "10"], ["100.2", "15"]],
+                "bids": [["99.9", "10"], ["99.8", "15"]],
+            }
         raise RuntimeError("unexpected URL")
 
 
@@ -75,9 +82,12 @@ class LiquidityTests(unittest.TestCase):
         self.assertEqual(out["BTC"]["status"], "OBSERVED")
         self.assertEqual(out["BTC"]["venues_observed"], 2)
         self.assertEqual({x["venue"] for x in out["BTC"]["snapshots"]}, {"okx", "bybit"})
-        self.assertEqual(len(budget.calls), 4)
+        self.assertEqual(len(budget.calls), 6)
+        self.assertEqual(out["BTC"]["status"], "OBSERVED")
+        self.assertEqual(out["BTC"]["venues_observed"], 3)
+        self.assertEqual({x["venue"] for x in out["BTC"]["snapshots"]}, {"okx", "bybit", "gate"})
         self.assertEqual(out["ETH"]["status"], "OBSERVED")
-        self.assertEqual(out["ETH"]["venues_observed"], 2)
+        self.assertEqual(out["ETH"]["venues_observed"], 3)
 
     def test_asset_factors_keep_derivatives_separate_from_spot_liquidity(self):
         stamp = self.now.isoformat()
