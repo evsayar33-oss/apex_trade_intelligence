@@ -56,7 +56,7 @@ def snapshot(name):
 
 @st.cache_data(ttl=300,show_spinner=False)
 def github_read(kind):
-    paths={"runs":"actions/runs?per_page=30","issues":"issues?state=open&per_page=30"}
+    paths={"runs":"actions/runs?per_page=30","failures":"actions/runs?status=failure&per_page=30","issues":"issues?state=open&per_page=30"}
     try:
         url="https://api.github.com/repos/evsayar33-oss/apex_trade_intelligence/"+paths[kind]
         with urlopen(Request(url,headers={"User-Agent":"APEX terminal","Accept":"application/vnd.github+json"}),timeout=6) as r:
@@ -137,7 +137,7 @@ st.title("APEX Trade Intelligence")
 st.caption("7 piyasa · Manuel karar desteği · Otomatik emir yok")
 nav=st.selectbox("Sayfa",PAGES,key="nav")
 if st.button("↻ Verileri yenile",use_container_width=True):
-    snapshot.clear();github_read.clear();chart_data.clear();st.session_state.pop("loaded_chart",None);st.rerun()
+    snapshot.clear();chart_data.clear();st.session_state.pop("loaded_chart",None);st.rerun()
 if fresh: st.caption(f"● Gözlem: {stamp(data.get('observed_at'))} · {age:.0f} dk önce")
 else: st.warning(f"Güncel işlem planı olarak kullanma. Son gözlem: {stamp(data.get('observed_at'))}"+(f" · {age:.0f} dk önce" if age is not None else " · Zaman/veri doğrulanamadı."))
 if error: st.caption("Piyasa kaydı okunamadı: "+error)
@@ -372,6 +372,13 @@ elif nav=="Sistem":
         cards([card_html("Görülen çalışma",len(ghrows)),card_html("Başarısız / kesilen",len(failures),"Son 30 kayıt","warn" if failures else "neutral")])
         if ghrows: st.dataframe(pd.DataFrame(ghrows),hide_index=True,use_container_width=True,column_config={"Kanıt":st.column_config.LinkColumn("Actions",display_text="Aç")})
     else: st.warning("Actions okunamadı: "+str(gherr or "yanıt geçersiz"))
+    with st.expander("Daha eski başarısız çalışmalar (son 30 failure)"):
+        past,perr=github_read("failures")
+        if isinstance(past,dict):
+            past_rows=[{"Zaman":stamp(v.get("created_at")),"İş":v.get("name"),"Dal":v.get("head_branch"),"Tetikleme":v.get("event"),"Kanıt":safe_url(v.get("html_url"))} for v in past.get("workflow_runs",[])]
+            if past_rows: st.dataframe(pd.DataFrame(past_rows),hide_index=True,use_container_width=True,column_config={"Kanıt":st.column_config.LinkColumn("Log / çalışma",display_text="Aç")})
+            else: st.caption("Bu sorguda başarısız çalışma kaydı yok.")
+        else: st.warning("Başarısız çalışma geçmişi okunamadı: "+str(perr or "yanıt geçersiz"))
     st.subheader("Açık GitHub sorunları — ilk 30 kayıt")
     issues,iherr=github_read("issues")
     if isinstance(issues,list):

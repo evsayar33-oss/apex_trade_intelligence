@@ -32,6 +32,7 @@ def render(a,plan,default_cost,cards):
             reserve=n("Açık pozisyonların equity'den SL'ye ek riski",0.)
             buffer=n("Ek güvenlik payı (hesap parası)",0.)
             winrate=n("Varsayımsal kazanma oranı (%)",50.,maxval=100.)
+            loss_streak=st.number_input("Fon zarar tabanına sığdırılacak ardışık tam SL sayısı",min_value=1,value=1,step=1) if fund else 1
         f=None
         if fund:
             st.markdown("**Firmanın kuralları — manuel**")
@@ -59,6 +60,9 @@ def render(a,plan,default_cost,cards):
                 done_days=st.number_input("Tamamlanan geçerli işlem günü",min_value=0,value=0)
                 min_trades=st.number_input("Asgari kapanmış işlem",min_value=0,value=0)
                 closed=st.number_input("Toplam kapanmış işlem",min_value=0,value=0)
+                min_prof_days=st.number_input("Asgari kârlı işlem günü (0 = yok)",min_value=0,value=0)
+                done_prof_days=st.number_input("Tamamlanan geçerli kârlı gün",min_value=0,value=0)
+                prof_day_amount=n("Kârlı gün için asgari net kâr",0.)
                 daily_max=st.number_input("Azami günlük işlem (boş = yok)",min_value=0,value=None,step=1)
                 today=st.number_input("Bugün kullanılan işlem hakkı",min_value=0,value=0)
                 total_max=st.number_input("Azami toplam işlem (boş = yok)",min_value=0,value=None,step=1)
@@ -72,14 +76,14 @@ def render(a,plan,default_cost,cards):
                 total_amount=total if total_unit=="Hesap parası" else total*initial/100
                 target_amount=tp if target_unit=="Hesap parası" else tp*initial/100
                 f=Fund(initial,balance,daily_base,daily_amount,total_amount,dd,peak,cap,official_day,official_total,target_amount,best,consistency,
-                       min_days,done_days,min_trades,closed,daily_max,today,days_left,total_max,profit_cap,today_pnl,breach)
+                       min_days,done_days,min_trades,closed,daily_max,today,days_left,total_max,profit_cap,today_pnl,breach,min_prof_days,done_prof_days,prof_day_amount)
         submit=st.form_submit_button("Hesapla",type="primary",use_container_width=True)
     key="risk_result_"+a+str(fund)
     if submit:
         st.session_state.pop(key,None)
         try:
             if None in (equity,risk,entry,stop,target) or (fund and f is None): raise ValueError("Gerekli boş alanları doldurun.")
-            t=Trade(equity,risk,entry,stop,target,direction,mult,cost,extra,lot,minimum,maximum,reserve,buffer,winrate)
+            t=Trade(equity,risk,entry,stop,target,direction,mult,cost,extra,lot,minimum,maximum,reserve,buffer,winrate,loss_streak)
             st.session_state[key]=(calculate(t,f),equity,risk)
         except (ValueError,TypeError,ArithmeticError) as e: st.error(str(e))
     saved=st.session_state.get(key)
@@ -88,6 +92,7 @@ def render(a,plan,default_cost,cards):
     st.caption("Son hesaplanan girdiler · değişiklikleri uygulamak için tekrar Hesapla.")
     if r["blocked"]: st.error(" · ".join(r["blocked"]))
     if not r["units"]: st.warning("Mevcut varsayımlar altında asgari lot için yer yok.")
+    elif r["win"]<=0: st.warning("TP getirisi maliyetleri karşılamıyor.")
     cards([card_html("Üst miktar sınırı",fmt(r["units"],6),"Lot adımına aşağı yuvarlandı"),
            card_html("SL + maliyet",fmt(r["loss"]),"Tahmini zarar","negative"),
            card_html("TP − maliyet",fmt(r["win"]),"Tahmini net sonuç","positive" if r["win"]>0 else "negative"),
@@ -101,14 +106,15 @@ def render(a,plan,default_cost,cards):
                card_html("Hedef bakiye",fmt(r["target_balance"]),"Tutarlılık alt sınırı dahil"),
                card_html("Kalan net kâr",fmt(r["remaining_profit"])),
                card_html("Minimum kazanan işlem",fmt(r["min_wins"],0),"Hepsi TP varsayımı"),
-               card_html("Alt işlem sınırı",fmt(r["lower_bound_trades"],0),"Hedef + asgari gün + işlem"),
+               card_html("Alt işlem sınırı",fmt(r["lower_bound_trades"],0),"Hedef + asgari gün + işlem; yeni günler sıfırdan"),
                card_html("Beklenti senaryosu",fmt(r["mean_trades"],0),"Pozitif beklenti varsa"),
                card_html("Gün / toplam kayıp serisi",f"{fmt(r['daily_losses'],0)} / {fmt(r['total_losses'],0)}","Taban sabit, aynı miktar"),
                card_html("Bugün kalan işlem",fmt(r["remaining_today"],0),"Boş = limit belirtilmedi"),
                card_html("Dönem işlem kapasitesi",fmt(r["period_capacity"],0),"Girilen tavanlara göre"),
                card_html("Kalan asgari gün / işlem",f"{r['min_days_left']} / {r['min_trades_left']}"),
-               card_html("En iyi gün payı",fmt(r["best_share_pct"])+"%","Mevcut kapanmış kâr")])
-        if r["capacity_conflict"]: st.warning("Girilen süre / işlem kapasitesi, iyimser alt sınırı karşılamıyor.")
+               card_html("En iyi gün payı",fmt(r["best_share_pct"])+"%","Mevcut kapanmış kâr"),
+               card_html("Kalan kârlı gün",r["profitable_days_left"],"Sıfırdan kârlı gün başına ideal TP: "+fmt(r["wins_per_profitable_day"],0))])
+        if r["capacity_conflict"]: st.warning("Girilen süre / işlem kapasitesi, bu sabit miktar senaryosunun alt sınırını karşılamıyor.")
         st.caption("Yeni zirve, reset, yeni en iyi gün ve değişen işlem miktarı sonucu değiştirir. Azami toplam işlem sayısı ancak firmanın süre veya işlem sınırı girilirse belirlenebilir. Bu hesap geçiş garantisi değildir.")
     st.caption("Gap, spread, kayma, funding, döviz dönüşümü ve teminat gereksinimi gerçek kaybı değiştirebilir. Çarpan ve lot adımı broker enstrümanıyla eşleşmeli.")
     return equity,risk

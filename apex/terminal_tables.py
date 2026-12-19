@@ -35,6 +35,12 @@ def evidence_errors(data,research,archive,ops,read_errors):
         if a.get("decision",{}).get("status")=="DATA_UNAVAILABLE": add(name+" / piyasa",a.get("decision",{}).get("blockers"))
     for name,v in ops.get("modes",{}).items():
         if v.get("status") not in ("OBSERVED","SUCCESS"): add("Operasyon / "+name,v.get("status"))
+        detail=v.get("detail",{})
+        if isinstance(detail,dict):
+            if detail.get("error"): add("Operasyon / "+name,detail["error"])
+            if detail.get("missing"): add("Operasyon / "+name+" eksik kapsam",detail["missing"])
+    for key,cell in research.get("cells",{}).items():
+        for err in cell.get("data",{}).get("errors",[]): add("Araştırma kaynağı / "+key,err)
     for item in research.get("outcomes",[]):
         if item.get("status") not in ("MEASURED","OBSERVED","SUCCESS"): add("Araştırma / "+str(item.get("asset"))+" "+str(item.get("frame")),item.get("error") or item.get("status"))
     if archive.get("status") not in (None,"OBSERVED","SUCCESS","MEASURED"): add("Arşiv / "+str(archive.get("key","—")),archive.get("error") or archive.get("status"))

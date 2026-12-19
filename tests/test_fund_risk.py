@@ -38,6 +38,13 @@ class FundTest(unittest.TestCase):
         r=calculate(T,replace(F,max_daily_profit=1000,today_pnl=500))
         self.assertEqual(r["units"],50)
         self.assertIsNone(calculate(replace(T,win_pct=0),F)["mean_trades"])
+    def test_loss_streak_and_qualifying_days(self):
+        r=calculate(replace(T,equity=95500,risk_pct=5,planned_loss_streak=3),F)
+        self.assertEqual(r["units"],33)
+        r=calculate(T,replace(F,min_profitable_days=3,completed_profitable_days=1,min_profitable_day_amount=3000,max_daily_trades=1))
+        self.assertEqual(r["profitable_days_left"],2)
+        self.assertEqual(r["wins_per_profitable_day"],2)
+        self.assertTrue(r["capacity_conflict"])
     def test_invalid_inputs(self):
         with self.assertRaises(ValueError):calculate(replace(T,stop=110))
         with self.assertRaises(ValueError):calculate(replace(T,equity=float("nan")))
