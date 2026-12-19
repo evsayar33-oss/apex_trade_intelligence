@@ -53,6 +53,10 @@ def evidence_errors(data,research,archive,ops,read_errors):
                 if isinstance(item,dict):
                     if item.get("errors"): add(key+" / "+sub,item["errors"])
                     if item.get("status") in ("PARTIAL","UNAVAILABLE","UNVERIFIED","UNAVAILABLE_OR_INVALID","STALE_CACHE"): add(key+" / "+sub,item.get("reason") or item["status"])
+    sibling_sources = data.get("intelligence",{}).get("sibling_sources",{}).get("sources",{})
+    for name,source in sibling_sources.items():
+        if isinstance(source,dict) and source.get("status") in ("UNAVAILABLE","STALE_CACHE"):
+            add("Harici repo / "+name,source.get("error") or source.get("status"))
     return list({(x["Bileşen"],x["Kanıt"]):x for x in found}.values())
 
 # These are context routes, not measured sensitivities or directional signals.
