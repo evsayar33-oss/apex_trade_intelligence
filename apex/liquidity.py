@@ -35,6 +35,22 @@ def _levels(raw, reverse=False):
     return sorted(result, key=lambda x: x[0], reverse=reverse)
 
 
+def _sweep_vwap(levels, base_quantity):
+    remaining = float(base_quantity)
+    gross_quote = 0.0
+    filled = 0.0
+    for price, quantity in levels:
+        take = min(remaining, quantity)
+        if take <= 0:
+            continue
+        gross_quote += take * price
+        filled += take
+        remaining -= take
+        if remaining <= max(1e-12, base_quantity * 1e-10):
+            return gross_quote / filled
+    return None
+
+
 def measure_book(asset, venue, instrument, asks, bids, exchange_timestamp, now, source):
     """Validate a timestamped spot snapshot and calculate spread/depth diagnostics."""
     try:
@@ -68,6 +84,16 @@ def measure_book(asset, venue, instrument, asks, bids, exchange_timestamp, now, 
         "source": source,
         "basis": "PUBLIC_SPOT_ORDER_BOOK_SNAPSHOT_NOT_EXECUTABLE_FILL",
     }
+    for notional in (10_000, 50_000):
+        target_base = notional / mid
+        buy_vwap = _sweep_vwap(ask_levels, target_base)
+        sell_vwap = _sweep_vwap(bid_levels, target_base)
+        result[f"buy_impact_quote_{notional}_bps"] = (
+            (buy_vwap / mid - 1) * 10000 if buy_vwap is not None else None
+        )
+        result[f"sell_impact_quote_{notional}_bps"] = (
+            (1 - sell_vwap / mid) * 10000 if sell_vwap is not None else None
+        )
     for band in DEPTH_BANDS_BPS:
         bid_limit = mid * (1 - band / 10000)
         ask_limit = mid * (1 + band / 10000)
