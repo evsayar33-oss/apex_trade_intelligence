@@ -204,12 +204,12 @@ elif nav=="Plan ve risk":
     from apex.risk_ui import render
     equity,risk=render(a,plan,ASSETS[a].cost_bps,cards)
     st.subheader("Portföy stop riski")
-    st.caption("Manuel pozisyon ekle. Risk hesabı netleştirme yapmaz.")
+    st.caption("Manuel pozisyon ekle. Risk hesabı netleştirme yapmaz; fon hesabındaki açık risk alanına kendiniz aktarın.")
     positions=st.session_state.setdefault("positions",[])
     with st.form("add_position"):
         pa=st.selectbox("Pozisyon varlığı",list(ASSETS));side=st.selectbox("Yön",["LONG","SHORT"],format_func=label)
         c=st.columns(2);pe=c[0].number_input("Pozisyon giriş",min_value=0.);ps=c[1].number_input("Pozisyon SL",min_value=0.)
-        c=st.columns(2);units=c[0].number_input("Miktar",min_value=0.);pm=c[1].number_input("Çarpan",min_value=.00001,value=1.)
+        c=st.columns(2);units=c[0].number_input("Miktar",min_value=0.,format="%.8f");pm=c[1].number_input("Çarpan",min_value=.00001,value=1.)
         pc=st.number_input("Toplam maliyet (bp) — gerçek tahminini gir",min_value=0.,value=None)
         if st.form_submit_button("Pozisyon ekle",use_container_width=True):
             if pc is not None and min(pe,ps,units,pm)>0 and ((side=="LONG" and pe>ps) or (side=="SHORT" and pe<ps)):
@@ -244,11 +244,11 @@ elif nav=="Makro / haber":
     cards([card_html(names.get(k,k),fmt(v.get("value")),str(v.get("period","—"))+" · "+label(v.get("status"))) for k,v in official.items()])
     consensus=intel.get("consensus",{});cal=intel.get("calendar",{})
     st.subheader("Ekonomik takvim")
-    st.caption("Takvim: "+label(cal.get("status"))+" · Beklentiler: "+label(consensus.get("status"))+" · Saatler UTC")
+    st.caption("Takvim: "+label(cal.get("status"))+" · Beklentiler: "+label(consensus.get("status"))+" · Saatler aşağıda seçilen saat diliminde")
     target=st.selectbox("Varlığa göre filtrele",["Tümü"]+list(ASSETS),key="event_asset")
     events=[e for e in cal.get("events",[]) if target=="Tümü" or target in e.get("assets",[]) or "ALL" in e.get("assets",[])]
     from apex.terminal_tables import event_rows
-    from datetime import datetime, timezone
+    from datetime import datetime, timezone, timedelta
     from zoneinfo import ZoneInfo
     zone=st.selectbox("Saat dilimi",["Europe/Nicosia","Europe/Istanbul","UTC","America/New_York"])
     st.caption("±1 saat: zaman penceresi uyarısıdır; olay etkisi veya yön tahmini değildir. Haberler yayımlanan başlıklardır.")
@@ -257,12 +257,20 @@ elif nav=="Makro / haber":
     if records:
         df=pd.DataFrame(records)
         dates=sorted(df["Gün"].unique())
-        selection=st.multiselect("Gün seç (boş = tümü)",dates)
-        if selection: df=df[df["Gün"].isin(selection)]
+        view=st.selectbox("Görünüm",["Son 7 gün + yaklaşan","Bugün + yaklaşan","Tüm kayıtlar","Belirli günler"])
+        today=datetime.now(ZoneInfo(zone)).date()
+        if view=="Belirli günler":
+            selection=st.multiselect("Gün seç",dates)
+            if selection: df=df[df["Gün"].isin(selection)]
+        elif view!="Tüm kayıtlar":
+            cutoff=(today-timedelta(days=6) if view=="Son 7 gün + yaklaşan" else today).isoformat()
+            df=df[(df["Gün"]>=cutoff)&(df["Gün"]!="Bilinmiyor")]
+        if df.empty: st.caption("Bu görünümde kayıt yok; diğer filtreleri kontrol edin.")
         daily=df.groupby(["Gün","Tür"]).size().unstack(fill_value=0)
         z=[[int(daily.loc[d,k]) if k in daily else 0 for k in ("Takvim","Haber")] for d in daily.index]
         fig=go.Figure(go.Heatmap(z=z,x=["Takvim","Haber"],y=list(daily.index),text=z,texttemplate="%{text}",colorscale=[[0,"#25364a"],[1,"#329d84"]],showscale=False))
-        fig.update_yaxes(autorange="reversed");chart(fig,min(520,max(180,35*len(daily)+55)))
+        fig.update_yaxes(autorange="reversed")
+        if len(daily): chart(fig,min(520,max(180,35*len(daily)+55)))
         st.caption("Sayılar kayıt adetleridir; 0, kaynakta olay bulunmadığını değil görüntülenen kayıtta olmadığını belirtir.")
         for day,g in df.groupby("Gün",sort=True):
             st.markdown("**"+day+"**")

@@ -7,10 +7,11 @@ def render(a,plan,default_cost,cards):
     mode=st.radio("Hesap türü",["Kişisel sermaye","Fon / challenge"],horizontal=True,key="calc_mode")
     fund=mode=="Fon / challenge"
     st.caption("Hesap para biriminde girin. Fon firmanızın güncel sözleşmesini esas alın; otomatik uygunluk veya geçiş onayı verilmez.")
-    def n(label,default=None,minval=0.,maxval=None,step=None):
+    def n(label,default=None,minval=0.,maxval=None,step=None,precision=None):
         opts={"min_value":minval,"value":default}
         if maxval is not None: opts["max_value"]=maxval
         if step is not None: opts["step"]=step
+        if precision is not None: opts["format"]=precision
         return st.number_input(label,**opts)
     with st.form("risk_calculation_"+a+str(fund)):
         st.markdown("**Sermaye ve işlem**")
@@ -22,13 +23,13 @@ def render(a,plan,default_cost,cards):
         stop=c[1].number_input("SL",min_value=0.,value=number(plan.get("stop")),format="%.6f")
         target=c[2].number_input("TP",min_value=0.,value=number(plan.get("target")),format="%.6f")
         with st.expander("Kontrat, maliyet ve pozisyon sınırları",expanded=True):
-            mult=n("Çarpan (1 fiyat puanı / 1 lot başına hesap parası)",1.,minval=.00000001)
+            mult=n("Çarpan (1 fiyat puanı / 1 lot başına hesap parası)",1.,minval=.00000001,precision="%.8f")
             cost=n("Toplam giriş + çıkış maliyeti (bp)",float(default_cost))
             st.caption("Maliyet varsayılanı araştırma tahminidir; gerçek komisyon ve spread ile değiştirin.")
             extra=n("Lot başına ek maliyet / kayma",0.)
-            lot=n("Lot / kontrat adımı",1.,minval=.00000001,step=.001)
-            minimum=n("Asgari lot / kontrat",1.,minval=.00000001,step=.001)
-            maximum=n("Azami ek lot / kontrat (0 = sınır yok)",0.,step=.001)
+            lot=n("Lot / kontrat adımı",1.,minval=.00000001,step=.001,precision="%.8f")
+            minimum=n("Asgari lot / kontrat",1.,minval=.00000001,step=.001,precision="%.8f")
+            maximum=n("Azami ek lot / kontrat (0 = sınır yok)",0.,step=.001,precision="%.8f")
             reserve=n("Açık pozisyonların equity'den SL'ye ek riski",0.)
             buffer=n("Ek güvenlik payı (hesap parası)",0.)
             winrate=n("Varsayımsal kazanma oranı (%)",50.,maxval=100.)
@@ -93,7 +94,7 @@ def render(a,plan,default_cost,cards):
     if r["blocked"]: st.error(" · ".join(r["blocked"]))
     if not r["units"]: st.warning("Mevcut varsayımlar altında asgari lot için yer yok.")
     elif r["win"]<=0: st.warning("TP getirisi maliyetleri karşılamıyor.")
-    cards([card_html("Üst miktar sınırı",fmt(r["units"],6),"Lot adımına aşağı yuvarlandı"),
+    cards([card_html("Üst miktar sınırı",fmt(r["units"],8),"Lot adımına aşağı yuvarlandı"),
            card_html("SL + maliyet",fmt(r["loss"]),"Tahmini zarar","negative"),
            card_html("TP − maliyet",fmt(r["win"]),"Tahmini net sonuç","positive" if r["win"]>0 else "negative"),
            card_html("Net R:R",fmt(r["net_rr"]),"Başabaş: "+fmt(r["break_even_pct"])+"%"),
