@@ -13,8 +13,11 @@ def _aligned_hourly_returns(a,b):
 
 def _lag_diagnostics(df,max_lag=3,min_pairs=30):
     rows=[]
+    # Reindex to a complete hourly clock before shifting. A missing hour stays missing.
+    clock=pd.date_range(df.index.min(),df.index.max(),freq="h",tz=df.index.tz)
+    hourly=df.reindex(clock)
     for lag in range(-max_lag,max_lag+1):
-        x=df.x.shift(lag);pair=pd.concat([x.rename("x"),df.y],axis=1).dropna()
+        x=hourly.x.shift(lag);pair=pd.concat([x.rename("x"),hourly.y],axis=1).dropna()
         if len(pair)<min_pairs or pair.x.std()==0 or pair.y.std()==0:continue
         rows.append({"lag_hours":lag,"correlation":float(pair.x.corr(pair.y)),"observations":len(pair)})
     return rows
