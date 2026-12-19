@@ -108,6 +108,23 @@ class CrossRepositoryTests(unittest.TestCase):
         self.assertEqual(first["sources"]["global_capital_rotation"]["status"], "OBSERVED")
         self.assertEqual(second["sources"]["global_capital_rotation"]["status"], "CACHED")
 
+    def test_failed_source_refresh_uses_one_hour_backoff(self):
+        class FailingBudget:
+            def __init__(self):
+                self.calls = 0
+
+            def json(self, url):
+                self.calls += 1
+                raise RuntimeError("temporary source outage")
+
+        budget = FailingBudget()
+        with tempfile.TemporaryDirectory() as tmp:
+            first = collect(Path(tmp), budget, self.now)
+            second = collect(Path(tmp), budget, self.now + pd.Timedelta(minutes=20))
+        self.assertEqual(budget.calls, 3)
+        self.assertEqual(first["sources"]["global_capital_rotation"]["status"], "UNAVAILABLE")
+        self.assertEqual(second["sources"]["global_capital_rotation"]["status"], "UNAVAILABLE")
+
     def test_asset_factors_include_sourced_etf_and_macro_context(self):
         sources = {
             "global_capital_rotation": {
