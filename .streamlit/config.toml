@@ -1,8 +1,9 @@
 [theme]
 base="dark"
 primaryColor="#4DD4AB"
-backgroundColor="#101723"
-secondaryBackgroundColor="#1B2635"
+backgroundColor="#0C1421"
+secondaryBackgroundColor="#142135"
 textColor="#F1F5F9"
+font="sans serif"
 [server]
 headless=true

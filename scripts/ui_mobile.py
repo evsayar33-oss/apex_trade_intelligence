@@ -1,0 +1,70 @@
+"""Real-browser layout checks with explicitly synthetic state; no provider calls."""
+import os
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+from unittest.mock import patch
+from urllib.request import urlopen
+from ui_fixtures import fake_urlopen
+
+ROOT=Path(__file__).resolve().parents[1]
+BASE="http://127.0.0.1:8765"
+
+def serve():
+    from streamlit.web import cli
+    import urllib.request
+    original=urllib.request.urlopen
+    def read(req,*args,**kwargs):
+        if getattr(req,"full_url","").startswith("https://raw.githubusercontent.com/evsayar33-oss/apex_trade_intelligence/state/"):
+            return fake_urlopen(req,**kwargs)
+        return original(req,*args,**kwargs)
+    with patch("urllib.request.urlopen",side_effect=read):
+        sys.argv=["streamlit","run",str(ROOT/"app.py"),"--server.address=127.0.0.1","--server.port=8765","--server.headless=true","--browser.gatherUsageStats=false"]
+        cli.main()
+
+def check():
+    from playwright.sync_api import sync_playwright
+    out=ROOT/"ui-proof";out.mkdir(exist_ok=True)
+    env=dict(os.environ,PYTHONUNBUFFERED="1")
+    proc=subprocess.Popen([sys.executable,__file__,"serve"],cwd=ROOT,env=env)
+    try:
+        for _ in range(60):
+            try:
+                with urlopen(BASE+"/_stcore/health",timeout=1) as r:
+                    if r.status==200: break
+            except OSError: time.sleep(.5)
+        else: raise RuntimeError("Streamlit did not start")
+        with sync_playwright() as pw:
+            chrome=shutil.which("google-chrome") or shutil.which("chromium")
+            browser=pw.chromium.launch(executable_path=chrome,args=["--no-sandbox"]) if chrome else pw.chromium.launch(args=["--no-sandbox"])
+            for width,height,cols in [(390,844,2),(1280,920,4)]:
+                page=browser.new_page(viewport={"width":width,"height":height},device_scale_factor=1)
+                page.goto(BASE,wait_until="domcontentloaded")
+                page.locator(".apex-card").first.wait_for(timeout=45000)
+                page.locator(".apex-grid.assets .apex-card").nth(6).wait_for(timeout=30000)
+                assert page.locator(".apex-grid.assets").evaluate("(el)=>getComputedStyle(el).gridTemplateColumns.split(' ').length")==cols
+                assert page.locator(".apex-card").evaluate_all("(els)=>els.every(e=>e.getBoundingClientRect().right<=innerWidth+1 && e.getBoundingClientRect().left>=-1)")
+                assert page.evaluate("document.documentElement.scrollWidth <= innerWidth+1")
+                page.locator("[data-testid=stPlotlyChart]").first.wait_for(timeout=30000)
+                page.screenshot(path=str(out/f"synthetic-home-{width}.png"),full_page=True)
+                # Selectbox is the first navigation control; use accessible options.
+                if width==390:
+                    for name,heading in [("Akış ve korelasyon","Varlık korelasyonu"),("Araştırma","Tarihsel araştırma kapsamı"),("Plan ve risk","Manuel risk hesabı")]:
+                        page.get_by_role("combobox").first.click()
+                        page.get_by_role("option",name=name,exact=True).click()
+                        page.get_by_text(heading,exact=True).wait_for(timeout=30000)
+                        assert page.locator("[data-testid=stException]").count()==0
+                        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth+1")
+                    page.screenshot(path=str(out/"synthetic-mobile-risk.png"),full_page=True)
+                print(f"PASS: {width}px responsive layout, {cols} columns")
+                page.close()
+            browser.close()
+    finally:
+        proc.terminate()
+        try: proc.wait(timeout=10)
+        except subprocess.TimeoutExpired: proc.kill()
+
+if __name__=="__main__":
+    serve() if sys.argv[-1]=="serve" else check()
