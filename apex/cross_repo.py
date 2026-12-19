@@ -172,14 +172,23 @@ def normalize_superlab_usd(document, now):
 
 
 def _fetch_cached(cache, key, url, normalizer, budget, now):
-    previous = cache.get(key)
-    fetched = _stamp((previous or {}).get("fetched_at"))
-    cached_data = (previous or {}).get("data")
-    if fetched is not None and (now - fetched).total_seconds() >= 0:
+    previous = cache.get(key) or {}
+    cached_data = previous.get("data")
+    attempted = _stamp(previous.get("last_attempt_at"))
+    if attempted is not None:
+        retry_age = (now - attempted).total_seconds() / 3600
+        if 0 <= retry_age < 1:
+            if isinstance(cached_data, dict) and _fresh(cached_data.get("observed_at"), now):
+                return {"status": "STALE_CACHE", "fetched_at": previous.get("fetched_at"),
+                        "source": url, "data": cached_data,
+                        "error": previous.get("last_error", "source refresh deferred")}
+            return {"status": "UNAVAILABLE", "fetched_at": None, "source": url,
+                    "data": None, "error": previous.get("last_error", "source retry cooldown")}
+    fetched = _stamp(previous.get("fetched_at"))
+    if fetched is not None and 0 <= (now - fetched).total_seconds():
         age_hours = (now - fetched).total_seconds() / 3600
         if age_hours <= CACHE_TTL_HOURS and isinstance(cached_data, dict):
-            observed = cached_data.get("observed_at")
-            if _fresh(observed, now):
+            if _fresh(cached_data.get("observed_at"), now):
                 return {"status": "CACHED", "fetched_at": previous["fetched_at"],
                         "source": url, "data": cached_data}
     try:
@@ -190,8 +199,12 @@ def _fetch_cached(cache, key, url, normalizer, budget, now):
         return {"status": data.get("status", "OBSERVED"),
                 "fetched_at": record["fetched_at"], "source": url, "data": data}
     except (OSError, ValueError, TypeError, KeyError, IndexError, RuntimeError) as error:
+        failed = dict(previous)
+        failed["last_attempt_at"] = now.isoformat()
+        failed["last_error"] = str(error)
+        cache[key] = failed
         if isinstance(cached_data, dict) and _fresh(cached_data.get("observed_at"), now):
-            return {"status": "STALE_CACHE", "fetched_at": (previous or {}).get("fetched_at"),
+            return {"status": "STALE_CACHE", "fetched_at": previous.get("fetched_at"),
                     "source": url, "data": cached_data, "error": str(error)}
         return {"status": "UNAVAILABLE", "fetched_at": None, "source": url,
                 "data": None, "error": str(error)}
