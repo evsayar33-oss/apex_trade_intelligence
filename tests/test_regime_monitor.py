@@ -53,16 +53,18 @@ class MonitorTests(unittest.TestCase):
                 "daily_attempts":{},
             }
             for asset in ASSETS:
-                legacy["daily"][asset]={
-                    "status":"OBSERVED",
-                    "data":{"frame":"1d","last_closed":NOW.isoformat(),"observed_at":NOW.isoformat()},
-                    "regime":"range",
-                }
+                if asset!="XAG":
+                    legacy["daily"][asset]={
+                        "status":"OBSERVED",
+                        "data":{"frame":"1d","last_closed":NOW.isoformat(),"observed_at":NOW.isoformat()},
+                        "regime":"range",
+                    }
                 legacy["daily_attempts"][asset]={
                     "day":NOW.date().isoformat(),
                     "at":(NOW-pd.Timedelta(hours=2)).isoformat(),
                     "count":1,
-                    "status":"OBSERVED",
+                    "status":"UNAVAILABLE" if asset=="XAG" else "OBSERVED",
+                    **({"reason":"yahoo: request budget"} if asset=="XAG" else {}),
                 }
             (root/"regime_monitor.json").write_text(__import__("json").dumps(legacy))
             repaired=cycle(root,[],NOW,fetcher)
