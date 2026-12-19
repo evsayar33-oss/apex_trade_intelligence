@@ -53,6 +53,12 @@ def evidence_errors(data,research,archive,ops,read_errors):
                 if isinstance(item,dict):
                     if item.get("errors"): add(key+" / "+sub,item["errors"])
                     if item.get("status") in ("PARTIAL","UNAVAILABLE","UNVERIFIED","UNAVAILABLE_OR_INVALID","STALE_CACHE"): add(key+" / "+sub,item.get("reason") or item["status"])
+    order_books = data.get("intelligence",{}).get("order_books",{})
+    for asset, book in order_books.items():
+        if not isinstance(book, dict):
+            continue
+        for venue, error in (book.get("errors") or {}).items():
+            add(str(asset) + " spot order book / " + str(venue), error)
     sibling_sources = data.get("intelligence",{}).get("sibling_sources",{}).get("sources",{})
     for name,source in sibling_sources.items():
         if isinstance(source,dict) and source.get("status") in ("UNAVAILABLE","STALE_CACHE"):
