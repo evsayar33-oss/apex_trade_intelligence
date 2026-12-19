@@ -58,12 +58,12 @@ def check():
                         assert page.locator("[data-testid=stException]").count()==0
                         if name=="Akış ve korelasyon":
                             page.get_by_role("tab",name="Akış",exact=True).click()
-                            page.get_by_text("Hareket beklentisi",exact=True).wait_for(timeout=30000)
+                            page.get_by_text("Hareket beklentisi",exact=True).first.wait_for(timeout=30000)
                             assert page.locator(".apex-matrix").count()>=1
                             page.screenshot(path=str(out/"synthetic-mobile-flow.png"),full_page=True)
                             page.get_by_role("tab",name="Korelasyon",exact=True).click()
                             page.get_by_text("Varlık korelasyonu",exact=True).wait_for(timeout=30000)
-                            page.get_by_text("Hareket beklentisi",exact=True).wait_for(timeout=30000)
+                            page.get_by_text("Hareket beklentisi",exact=True).last.wait_for(timeout=30000)
                             assert page.locator(".apex-matrix").count()>=2
                             page.screenshot(path=str(out/"synthetic-mobile-correlation.png"),full_page=True)
                         if name=="Makro / haber":
