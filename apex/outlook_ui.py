@@ -92,5 +92,25 @@ def render(st,monitor,intel,assets,now):
             column_config={"Kaynak":st.column_config.LinkColumn("Kaynak",display_text="Aç")})
     else:
         st.info("Bu varlık için taze ve doğrulanabilir ek faktör kaydı bulunmuyor. Likidite derinliği veya emir defteri verisi yoksa tahmin edilmez.")
-    st.caption("Likidite kapsamı: spread, emir defteri derinliği, alış-satış dengesizliği, işlem hacmi ve tahmini slippage yalnız kaynakta gerçekten ölçülmüşse gösterilir. Şu an bu tabloda yalnız mevcut kayıtlardaki doğrulanabilir faktörler yer alır.")
+    st.caption("Likidite kapsamı: spread, emir defteri derinliği, alış-satış dengesizliği, işlem hacmi ve tahmini slippage yalnız kaynakta gerçekten ölçülmüşse gösterilir. ETF akışları varlık vekilidir; emir defteri likiditesi değildir.")
+    sibling = (intel.get("sibling_sources") or {}).get("sources") or {}
+    source_labels = {
+        "global_capital_rotation": "Global Capital Radar ETF akışları",
+        "global_capital_usd": "Global Capital Radar makro likidite",
+        "quant_superlab_usd": "Quant Superlab faiz / USD bağlamı",
+    }
+    source_status = []
+    needs_attention = []
+    for key, title in source_labels.items():
+        item = sibling.get(key) or {}
+        state = item.get("status", "UNAVAILABLE")
+        data = item.get("data") or {}
+        seen = data.get("observed_at") or "tarih yok"
+        source_status.append(f"{title}: {state} · {seen}")
+        if state in ("UNAVAILABLE", "STALE_CACHE"):
+            needs_attention.append(title)
+    if source_status:
+        st.caption("Harici araştırma kaynakları · " + " | ".join(source_status))
+    if needs_attention:
+        st.warning("Harici kaynak yenilemesi tamamlanmadı: " + ", ".join(needs_attention) + ". Eski veri yeni gözlem gibi kullanılmaz.")
     return asset
