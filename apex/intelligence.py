@@ -57,6 +57,9 @@ def fred_context(budget,now):
                 out[s]={"ranks":macro_ranks(z),"label":SERIES[s],"value":float(z.iloc[-1]),"period":str(d.iloc[-1].date()),
                         "change_5_observations":float(z.iloc[-1]-z.iloc[-6]) if len(z)>5 else None,
                         "first_seen_at":now_utc().isoformat(),"source":url,"basis":"CURRENT_VINTAGE_NOT_HISTORICAL_RELEASE"}
+                if s=="DTWEXBGS":
+                    from .outlook import estimate
+                    out[s]["outlook"]=estimate(pd.Series(z.to_numpy(),index=pd.DatetimeIndex(d)),1)
     try:attempt(list(SERIES))
     except (Unavailable,ValueError,KeyError,TypeError,OSError,EOFError,zipfile.BadZipFile) as e:errors["batch"]=str(e)
     # Independent requests isolate malformed batch responses; provider cooldown is honored.

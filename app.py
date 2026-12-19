@@ -341,50 +341,14 @@ elif nav=="Akış ve korelasyon":
     now=datetime.now(timezone.utc)
     monitor_doc,merr=snapshot("regime_monitor.json")
     mv=macro_view(intel.get("macro",{}),now)
-    st.subheader("Piyasa stresi ve dolar baskısı")
-    usd=mv["dollar"] or {}
-    def score(v):return fmt(v,0)+"/100" if v is not None else "—"
-    def metric(k,v,stress=False):
-        tone="warn" if v is not None and (v>=80 or not stress and v<=20) else "muted" if v is None else "neutral"
-        return card_html(k,score(v),rank_label(v,stress),tone)
-    cards([metric("ABD finansal stres bağlamı",mv["stress"],True),
-           metric("USD fiyat baskısı",usd.get("pressure")),
-           metric("USD oynaklık stresi",usd.get("stress"),True),
-           card_html("Stres kaynak kapsamı",f"{mv['stress_n']}/3","En az 2 geçerli seri")])
-    st.caption("0–100, kendi geçmişi içindeki yüzdelik konumdur; korku/açgözlülük anketi veya işlem olasılığı değildir. ABD stres bağlamı: mevcut VIX, HY faiz farkı ve NFCI seviye yüzdeliklerinin medyanı (en az iki seri). USD geniş dolar endeksi günlük; saatlik USD ölçümü yok.")
-    if usd: st.caption("USD veri dönemi: "+str(usd.get("period","—"))+" · 5 gözlem değişimi: "+fmt(usd.get("delta")))
+    from apex.outlook_ui import render as render_outlook
+    from apex.flow_ui import interpretation_cards
     if not fresh: st.warning("Piyasa özeti eski veya eksik. Yorumlar güncel işlem planı olarak kullanılmamalı.")
-    st.subheader("Varlık bazında rejim ve fiyat baskısı")
-    from apex.flow_ui import regime_matrix, interpretation_cards
-    if merr: st.info("Yeni rejim üretim kaydı bekleniyor. Eski veriden skor üretilmez.")
-    hourly={a:asset_view(monitor_doc.get("hourly",{}).get(a,{}),"1h",now) for a in ASSETS}
-    daily={a:asset_view(monitor_doc.get("daily",{}).get(a,{}),"1d",now) for a in ASSETS}
-    st.markdown(regime_matrix(hourly,daily),unsafe_allow_html=True)
-    st.caption("Saatlik ve günlük ayrı gerçek kapanışlar; stres = 20 getiri standart sapmasının, baskı = son 5 getiri toplam bileşiğinin önceki 100–252 geçerli gözlem içindeki yüzdelik konumu. 80/20 eşikleri betimsel; optimizasyon veya yön önerisi değil.")
-    st.caption("Son rejim kontrolü: "+stamp(monitor_doc.get("observed_at"))+" · Tetikleme: "+str(monitor_doc.get("trigger","—"))+" · Gerçek schedule saat kayıtları (son 48 kayıt): "+str(len(monitor_doc.get("history",[]))))
-    failed=[a for a,r in monitor_doc.get("daily_attempts",{}).items() if r.get("status")!="OBSERVED"]
-    if failed: st.warning("Son günlük kaynak denemesi eksik: "+", ".join(failed)+". Önceki kapanışın zamanı ayrı gösterilir.")
-    a=st.selectbox("Analiz edilecek varlık",list(ASSETS),key="flow_asset")
-    st.subheader(a+" · Otomatik piyasa yorumu")
-    st.caption(ROUTES[a])
-    st.write(asset_macro_comment(intel.get("macro",{}),a,now))
-    for frame,view in [("1h",hourly[a]),("1d",daily[a])]:
-        d=view["data"]
-        with st.container(border=True):
-            st.markdown("**"+("Saatlik" if frame=="1h" else "Günlük")+" rejim · "+label(view["regime"])+"**")
-            cards([metric("Oynaklık stresi",view["stress"],True),metric("Fiyat baskısı",view["pressure"])])
-            if not view["valid"]: st.warning("Kapanış eski, kaynak yok veya zaman damgası doğrulanamadı. Yeni rejim çıkarımı yok.")
-            elif view["stress"] is not None and view["pressure"] is not None:
-                st.write(rank_label(view["stress"],True)+". "+rank_label(view["pressure"])+". Bu iki ölçüm farklıdır; yüksek stres yükseliş sırasında da görülebilir.")
-            else: st.info("Yeterli geçmiş veya kesintisiz saatlik mum yok; skor tamamlanmadı.")
-            st.caption("Kapanış: "+stamp(d.get("last_closed"))+" · "+str(d.get("instrument","—"))+" · "+str(d.get("provider","—")))
-    rows_flow=flow_rows(intel,a,now)
-    if rows_flow:
-        st.subheader("Varlığa özel akış ve pozisyonlanma")
-        st.markdown(interpretation_cards(rows_flow),unsafe_allow_html=True)
-    else: st.info("Bu varlık için doğrudan fon akışı veya pozisyonlanma kaynağı mevcut değil; dolar bağlamı yerine geçmez.")
-    st.subheader("Ekonomik göstergeler — yorum")
-    st.markdown(interpretation_cards(mv["rows"]),unsafe_allow_html=True)
+    if merr: st.info("Yeni rejim üretim kaydı bekleniyor.")
+    render_outlook(st,monitor_doc,intel,ASSETS,now)
+    st.caption("Son rejim kontrolü: "+stamp(monitor_doc.get("observed_at"))+" · Tetikleme: "+str(monitor_doc.get("trigger","—"))+" · Gerçek schedule saat kayıtları: "+str(len(monitor_doc.get("history",[]))))
+    with st.expander("Ekonomik göstergeler — yorum"):
+        st.markdown(interpretation_cards(mv["rows"]),unsafe_allow_html=True)
     st.subheader("Varlık korelasyonu")
     correlations=data.get("cross_market",{}).get("pairs",[])
     selected=st.selectbox("Korelasyon filtresi",["Tümü",*ASSETS],key="corr_asset")

@@ -24,6 +24,7 @@ state={"latest.json":{"observed_at":now,"health":{"available":1},"assets":[test_
 state["regime_monitor.json"]={"observed_at":now,"trigger":"schedule","run_id":"123","history":[],
     "hourly":{"BTC":{"status":"OBSERVED","data":{**test_row["data"],"observed_at":now},"stress":{"rank":88,"n":100},"pressure":{"rank":22,"n":100},"regime":"stress"}},
     "daily":{}}
+state["regime_monitor.json"]["hourly"]["BTC"]["outlook"]={"1h":{"version":"outlook-v1","status":"RESEARCH_ESTIMATE","direction":"up","move_level":"high","relative":1.5,"median_pct":.8,"lower_price":98,"upper_price":102,"anchor":now,"n":200,"test_hits":32,"test_n":40}}
 def fake_urlopen(req,**kw):
     if "/actions/runs?" in req.full_url:
         return io.BytesIO(json.dumps({"workflow_runs":[{"name":"APEX CI","created_at":now,"event":"push","head_branch":"main","conclusion":"failure","html_url":"https://github.com/example/example/actions/runs/1"}]}).encode())
