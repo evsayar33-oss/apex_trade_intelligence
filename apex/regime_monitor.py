@@ -7,6 +7,7 @@ import pandas as pd
 from .config import ASSETS
 from .data import Budget, fetch, Unavailable, now_utc
 from .state import read, atomic, append_receipt
+from .outlook import VERSION as OUTLOOK_VERSION
 
 def percentile(series, minimum=100, maximum=252):
     s=pd.Series(series,dtype=float)
@@ -75,8 +76,35 @@ def cycle(root,observations,now=None,fetcher=fetch,budget=None):
         prev=attempts.get(a,{})
         last=stamp(prev.get("at"))
         count=prev.get("count",0) if prev.get("day")==day else 0
-        if count and ((prev.get("status")=="OBSERVED" and daily.get(a,{}).get("outlook")) or count>=2 or last is None or now-last<pd.Timedelta(hours=6)):continue
-        row={"day":day,"at":now.isoformat(),"count":count+1}
+        prior_daily=daily.get(a,{})
+        prior_outlook=(prior_daily.get("outlook") or {}).get("1d") or {}
+        has_current_outlook_schema=(
+            prior_outlook.get("version")==OUTLOOK_VERSION and
+            isinstance(prior_outlook.get("status"),str)
+        )
+        # One-time repair: older successful daily records predate the outlook field.
+        # Bypass the six-hour source throttle once, then mark the schema repair attempt.
+        legacy_observed_without_outlook=(
+            prev.get("status")=="OBSERVED" and
+            prior_daily.get("status")=="OBSERVED" and
+            not has_current_outlook_schema
+        )
+        budget_deferred_daily_fetch=(
+            prev.get("status")=="UNAVAILABLE" and
+            "request budget" in str(prev.get("reason","")).lower()
+        )
+        repair_missing_outlook=(
+            prev.get("day")==day and
+            (legacy_observed_without_outlook or budget_deferred_daily_fetch) and
+            prev.get("outlook_repair_version")!=OUTLOOK_VERSION
+        )
+        should_wait=(
+            prev.get("status")=="OBSERVED" and has_current_outlook_schema or
+            count>=2 or last is None or now-last<pd.Timedelta(hours=6)
+        )
+        if count and should_wait and not repair_missing_outlook:continue
+        row={"day":day,"at":now.isoformat(),"count":count+1,
+             "outlook_repair_version":OUTLOOK_VERSION}
         try:
             obs=fetcher(a,"1d",b,now)
             if obs.asset!=a or obs.frame!="1d":raise ValueError("identity mismatch")

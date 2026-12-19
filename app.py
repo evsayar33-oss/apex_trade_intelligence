@@ -337,7 +337,7 @@ elif nav=="Makro / haber":
 
 elif nav=="Akış ve korelasyon":
     from datetime import datetime,timezone
-    from apex.flow_context import macro_view,asset_view,flow_rows,correlation_rows,rank_label,ROUTES,asset_macro_comment
+    from apex.flow_context import macro_view,correlation_rows
     now=datetime.now(timezone.utc)
     monitor_doc,merr=snapshot("regime_monitor.json")
     mv=macro_view(intel.get("macro",{}),now)
@@ -345,37 +345,43 @@ elif nav=="Akış ve korelasyon":
     from apex.flow_ui import interpretation_cards
     if not fresh: st.warning("Piyasa özeti eski veya eksik. Yorumlar güncel işlem planı olarak kullanılmamalı.")
     if merr: st.info("Yeni rejim üretim kaydı bekleniyor.")
-    render_outlook(st,monitor_doc,intel,ASSETS,now)
-    st.caption("Son rejim kontrolü: "+stamp(monitor_doc.get("observed_at"))+" · Tetikleme: "+str(monitor_doc.get("trigger","—"))+" · Gerçek schedule saat kayıtları: "+str(len(monitor_doc.get("history",[]))))
-    with st.expander("Ekonomik göstergeler — yorum"):
-        st.markdown(interpretation_cards(mv["rows"]),unsafe_allow_html=True)
-    st.subheader("Varlık korelasyonu")
-    correlations=data.get("cross_market",{}).get("pairs",[])
-    selected=st.selectbox("Korelasyon filtresi",["Tümü",*ASSETS],key="corr_asset")
-    rel=correlation_rows(correlations,selected)
-    if rel:
-        st.markdown("**En güçlü gözlenen ilişkiler**")
-        st.markdown(interpretation_cards([{"name":r["pair"],"value":fmt(r["correlation"]),"available":True,
-            "movement":r["relation"],"period":str(r["observations"])+" eşleşen 1h getiri · "+stamp(r["last"]),"comment":r["meaning"]} for r in rel[:7]]),unsafe_allow_html=True)
-    else: st.info("Yeterli eşzamanlı ölçüm yok.")
-    cmap={(p["a"],p["b"]):p for p in correlations if p.get("a") in ASSETS and p.get("b") in ASSETS}
-    assets=list(ASSETS);zs=[];texts=[]
-    for aa in assets:
-        rr=[];t=[]
-        for bb in assets:
-            p=cmap.get((aa,bb),cmap.get((bb,aa),{}));v=number(p.get("correlation"))
-            rr.append(v);t.append(f"{v:.2f}" if v is not None else "—")
-        zs.append(rr);texts.append(t)
-    if cmap:
-        with st.expander("Tüm eşzamanlı korelasyon matrisi",expanded=True):
-            fig=go.Figure(go.Heatmap(z=zs,x=assets,y=assets,text=texts,texttemplate="%{text}",zmin=-1,zmax=1,
-                colorscale=[[0,"#5788c5"],[.5,"#29394e"],[1,"#d4a348"]],showscale=True,colorbar=dict(title="r",tickvals=[-1,0,1]),hoverongaps=False))
-            fig.update_yaxes(autorange="reversed");chart(fig,330)
-    st.caption("Mavi: ters yön · gri: zayıf · sarı: aynı yön. En az 30, en çok 120 eşzamanlı 1h getiri. Ayrıntıda 30/60/120 örnekli değişken korelasyon, aşağı yönlü birlikte hareket ve ±3 saat gecikme kontrolleri bulunur. Bunlar nedensellik veya sabit ilişki kanıtı değildir.")
-    if rel:
-        with st.expander("Tüm ilişki gözlemleri ve zamanları"):
-            st.dataframe(pd.DataFrame(rel),hide_index=True,use_container_width=True)
-    details("Ham kaynak ve rejim kanıtı",{"intelligence":intel,"regime":monitor_doc,"cross_market":data.get("cross_market",{})})
+
+    flow_tab,correlation_tab=st.tabs(["Akış","Korelasyon"])
+    with flow_tab:
+        render_outlook(st,monitor_doc,intel,ASSETS,now,key_prefix="flow")
+        st.caption("Son rejim kontrolü: "+stamp(monitor_doc.get("observed_at"))+" · Tetikleme: "+str(monitor_doc.get("trigger","—"))+" · Gerçek schedule saat kayıtları: "+str(len(monitor_doc.get("history",[]))))
+        with st.expander("Ekonomik göstergeler — yorum"):
+            st.markdown(interpretation_cards(mv["rows"]),unsafe_allow_html=True)
+
+    with correlation_tab:
+        render_outlook(st,monitor_doc,intel,ASSETS,now,key_prefix="correlation")
+        st.subheader("Varlık korelasyonu")
+        correlations=data.get("cross_market",{}).get("pairs",[])
+        selected=st.selectbox("Korelasyon filtresi",["Tümü",*ASSETS],key="corr_asset")
+        rel=correlation_rows(correlations,selected)
+        if rel:
+            st.markdown("**En güçlü gözlenen ilişkiler**")
+            st.markdown(interpretation_cards([{"name":r["pair"],"value":fmt(r["correlation"]),"available":True,
+                "movement":r["relation"],"period":str(r["observations"])+" eşleşen 1h getiri · "+stamp(r["last"]),"comment":r["meaning"]} for r in rel[:7]]),unsafe_allow_html=True)
+        else: st.info("Yeterli eşzamanlı ölçüm yok.")
+        cmap={(p["a"],p["b"]):p for p in correlations if p.get("a") in ASSETS and p.get("b") in ASSETS}
+        assets=list(ASSETS);zs=[];texts=[]
+        for aa in assets:
+            rr=[];t=[]
+            for bb in assets:
+                p=cmap.get((aa,bb),cmap.get((bb,aa),{}));v=number(p.get("correlation"))
+                rr.append(v);t.append(f"{v:.2f}" if v is not None else "—")
+            zs.append(rr);texts.append(t)
+        if cmap:
+            with st.expander("Tüm eşzamanlı korelasyon matrisi",expanded=True):
+                fig=go.Figure(go.Heatmap(z=zs,x=assets,y=assets,text=texts,texttemplate="%{text}",zmin=-1,zmax=1,
+                    colorscale=[[0,"#5788c5"],[.5,"#29394e"],[1,"#d4a348"]],showscale=True,colorbar=dict(title="r",tickvals=[-1,0,1]),hoverongaps=False))
+                fig.update_yaxes(autorange="reversed");chart(fig,330)
+        st.caption("Mavi: ters yön · gri: zayıf · sarı: aynı yön. En az 30, en çok 120 eşzamanlı 1h getiri. Ayrıntıda 30/60/120 örnekli değişken korelasyon, aşağı yönlü birlikte hareket ve ±3 saat gecikme kontrolleri bulunur. Bunlar nedensellik veya sabit ilişki kanıtı değildir.")
+        if rel:
+            with st.expander("Tüm ilişki gözlemleri ve zamanları"):
+                st.dataframe(pd.DataFrame(rel),hide_index=True,use_container_width=True)
+        details("Ham kaynak ve rejim kanıtı",{"intelligence":intel,"regime":monitor_doc,"cross_market":data.get("cross_market",{})})
 
 elif nav=="Araştırma":
     st.subheader("Tarihsel araştırma kapsamı")
