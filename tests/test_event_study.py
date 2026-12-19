@@ -42,6 +42,24 @@ class StudyTests(unittest.TestCase):
         self.run_at(-15,[EVENT,other]);self.run_at(40,[EVENT,other]);out=self.run_at(220,[EVENT,other])
         self.assertEqual(out["counts"]["OVERLAPPING_SCHEDULED_EVENTS"],4)
         self.assertFalse(out["cohorts"])
+    def test_jolts_and_census_release_are_official_event_study_inputs(self):
+        jolts = event_identity({
+            "event": "JOLTS", "period": "November 2026",
+            "release_at": (AT + pd.Timedelta(days=1)).isoformat(),
+            "source": "https://www.bls.gov/schedule/news_release/jolts.htm",
+            "basis": "OFFICIAL_BLS_SCHEDULE",
+        })
+        retail = event_identity({
+            "event": "US_RETAIL_SALES", "period": "December 2026",
+            "release_at": (AT + pd.Timedelta(days=2)).isoformat(),
+            "source": "https://www.census.gov/retail/release_schedule.html",
+            "basis": "OFFICIAL_CENSUS_ADVANCE_RETAIL_SCHEDULE",
+        })
+        self.assertEqual(jolts["family"], "JOLTS")
+        self.assertIn("BTC", jolts["assets"])
+        self.assertEqual(retail["family"], "US_RETAIL_SALES")
+        self.assertIn("SPX", retail["assets"])
+
     def test_tentative_clock_no_lock(self):
         event={**EVENT,"event":"FOMC","basis":"PINNED_DATE_EXPECTED_CLOCK_VERIFY_OFFICIAL"}
         self.assertEqual(self.run_at(-15,[event])["pending_events"],0)
