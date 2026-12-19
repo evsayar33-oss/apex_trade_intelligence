@@ -284,7 +284,8 @@ elif nav=="Makro / haber":
     chosen_assets=list(ASSETS) if target=="Tümü" else [target]
     filtered_assets={a:[r for r in tables[a] if mode=="Tümü" or r["Tür"]==mode] for a in chosen_assets}
     # Keep all 16 dates, even when the detail list is filtered to one day.
-    st.markdown(asset_matrix_html(days,filtered_assets,complete,include_news=True),unsafe_allow_html=True)
+    from apex.flow_ui import asset_calendar_matrix
+    st.markdown(asset_calendar_matrix(days,filtered_assets,complete,include_news=True),unsafe_allow_html=True)
     st.caption("T: planlı takvim · H: yayımlanmış haber. Y / O / D / ?: yüksek / orta / dolaylı / belirsiz izleme önceliği. Haber gelecekte varsayılmaz.")
     for a in chosen_assets:
         with st.expander(a+" · "+ASSET_NAMES[a]+" — olay ayrıntıları"):
@@ -361,6 +362,8 @@ elif nav=="Akış ve korelasyon":
     st.markdown(regime_matrix(hourly,daily),unsafe_allow_html=True)
     st.caption("Saatlik ve günlük ayrı gerçek kapanışlar; stres = 20 getiri standart sapmasının, baskı = son 5 getiri toplam bileşiğinin önceki 100–252 geçerli gözlem içindeki yüzdelik konumu. 80/20 eşikleri betimsel; optimizasyon veya yön önerisi değil.")
     st.caption("Son rejim kontrolü: "+stamp(monitor_doc.get("observed_at"))+" · Tetikleme: "+str(monitor_doc.get("trigger","—"))+" · Gerçek schedule saat kayıtları (son 48 kayıt): "+str(len(monitor_doc.get("history",[]))))
+    failed=[a for a,r in monitor_doc.get("daily_attempts",{}).items() if r.get("status")!="OBSERVED"]
+    if failed: st.warning("Son günlük kaynak denemesi eksik: "+", ".join(failed)+". Önceki kapanışın zamanı ayrı gösterilir.")
     a=st.selectbox("Analiz edilecek varlık",list(ASSETS),key="flow_asset")
     st.subheader(a+" · Otomatik piyasa yorumu")
     st.caption(ROUTES[a])
