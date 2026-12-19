@@ -78,9 +78,13 @@ def estimate(close, horizon=1, hourly=False):
                 wins=int((train.move*vote>0).sum());hits=int((test.move*vote>0).sum())
                 if wilson_lower(wins,n_train)>.5 and wilson_lower(hits,n_test)>.5:
                     direction="up" if vote>0 else "down"
+    direction_test_hit_rate = hits/n_test if direction in ("up","down") and n_test else None
+    direction_test_wilson_lower = wilson_lower(hits,n_test) if direction in ("up","down") and n_test else None
     price=float(c.iloc[-1])
     return {"version":VERSION,"status":"RESEARCH_ESTIMATE","horizon":horizon,"n":len(hist),
-            "direction":direction,"trend":round(t,4) if math.isfinite(t) else None,
+            "direction":direction,"direction_test_hit_rate":direction_test_hit_rate,
+            "direction_test_wilson_lower":direction_test_wilson_lower,
+            "trend":round(t,4) if math.isfinite(t) else None,
             "move_level":level,"relative":round(relative,3),"median_pct":round(100*math.expm1(med),4),
             "upper_pct":round(100*math.expm1(upper),4),
             "lower_price":round(price*math.exp(-upper),6),"upper_price":round(price*math.exp(upper),6),
