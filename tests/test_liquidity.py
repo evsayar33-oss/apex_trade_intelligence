@@ -37,6 +37,18 @@ class LiquidityTests(unittest.TestCase):
         self.asks = [["100.1", "10"], ["100.2", "15"]]
         self.bids = [["99.9", "10"], ["99.8", "15"]]
 
+    def test_quote_sized_impact_requires_visible_depth(self):
+        deep_asks = [["100.1", "100"], ["100.2", "100"]]
+        deep_bids = [["99.9", "100"], ["99.8", "100"]]
+        result = measure_book(
+            "BTC", "okx", "BTC-USDT", deep_asks, deep_bids,
+            int(self.now.timestamp() * 1000), self.now, "https://example.com/book",
+        )
+        self.assertAlmostEqual(result["buy_impact_quote_10000_bps"], 10.0)
+        self.assertAlmostEqual(result["sell_impact_quote_10000_bps"], 10.0)
+        self.assertIsNone(result["buy_impact_quote_50000_bps"])
+        self.assertIsNone(result["sell_impact_quote_50000_bps"])
+
     def test_spread_depth_and_imbalance_are_quote_notional(self):
         result = measure_book(
             "BTC", "okx", "BTC-USDT", self.asks, self.bids,
