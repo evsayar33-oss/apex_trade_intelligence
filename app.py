@@ -245,7 +245,7 @@ elif nav=="Makro / haber":
     consensus=intel.get("consensus",{});cal=intel.get("calendar",{})
     st.subheader("Ekonomik takvim")
     st.caption("Takvim: "+label(cal.get("status"))+" · Beklentiler: "+label(consensus.get("status"))+" · Saatler aşağıda seçilen saat diliminde")
-    from apex.terminal_tables import calendar_tables
+    from apex.terminal_tables import calendar_tables, calendar_counts
     zone=st.selectbox("Saat dilimi",["Europe/Nicosia","Europe/Istanbul","UTC","America/New_York"])
     events=cal.get("events",[])
     news=intel.get("news",[])
@@ -254,6 +254,26 @@ elif nav=="Makro / haber":
     st.caption("Takvim planlanan olayları; haberler yalnız yayımlanmış başlıkları gösterir. USD bağlantısı potansiyel etki kanalıdır, yön veya kesin etki tahmini değildir.")
     if cal.get("status")!="VERIFIED": st.warning("Takvim kaynak kapsamı eksik veya doğrulanmadı. Kayıt yok = veri setinde kayıt yok; olay olmadığı anlamına gelmez.")
     if not fresh: st.warning("Piyasa snapshot'ı eski veya eksik; takvim ve haber güncelliği garanti edilmez.")
+    st.subheader("16 günlük olay yoğunluğu")
+    heat=go.Figure(go.Heatmap(z=calendar_counts(days,tables),x=[d[5:] for d in days],
+        y=list(tables),colorscale=[[0,"#26384c"],[1,"#e8b458"]],showscale=True,
+        colorbar=dict(title="Olay"),hovertemplate="%{y} · %{x}: %{z} planlı olay<extra></extra>"))
+    heat.update_yaxes(autorange="reversed")
+    chart(heat,300,key="calendar_density")
+    st.caption("Sayı, takvimdeki bilinen olayları gösterir; 0 güvenli işlem zamanı değildir. USD bağlantıları varlıklarda da görünür.")
+    st.subheader("Doğrulanmış açıklama beklentileri")
+    expectations=[{"Dönem":v.get("period"),"Açıklama UTC":v.get("release_at"),"Beklenti (%)":v.get("expected"),
+                   "Önceki (%)":v.get("previous"),"İlk gözlem":v.get("observed_at"),
+                   "Kaynak":v.get("source"),"Durum":v.get("status","Kilitli CPI beklentisi")} for v in consensus.get("upcoming",[])]
+    if expectations:
+        st.dataframe(pd.DataFrame(expectations),hide_index=True,use_container_width=True,
+                     column_config={"Kaynak":st.column_config.LinkColumn("Kaynak",display_text="Aç")})
+    else: st.info("Doğrulanmış yaklaşan beklenti yok. Eksik tahmin yerine boş bırakılır.")
+    surprise=consensus.get("last_surprise")
+    if surprise:
+        cards([card_html("CPI beklenti",fmt(surprise.get("expected"))+"%"),card_html("Gerçekleşen",fmt(surprise.get("actual"))+"%"),
+               card_html("Fark",fmt(surprise.get("difference"))+" puan")])
+    st.caption("Beklenti desteği şu anda yalnızca kimliği eşleşen aylık CPI verileri için geçerlidir; fiyat yönü tahmini değildir.")
     def display_calendar(key):
         rows=tables[key]
         df=pd.DataFrame(rows)
@@ -270,6 +290,29 @@ elif nav=="Makro / haber":
         st.markdown("**"+a+" · "+ASSET_NAMES[a]+"**")
         display_calendar(a)
     if excluded: st.caption(f"İlişkisi açıkça sınıflandırılmayan {excluded} kayıt tabloya alınmadı; ham kanıtta görülebilir.")
+    st.subheader("İleriye dönük olay hafızası")
+    study,sx=snapshot("event_study.json")
+    if sx or not study:
+        st.info("İlk gerçek zamanlanmış olay gözlemleri bekleniyor.")
+    else:
+        counts=study.get("counts",{})
+        cards([card_html("Bekleyen planlı olay",str(study.get("pending_events",0))),
+               card_html("Ölçülen pencere",str(counts.get("MEASURED",0))),
+               card_html("Eksik / çakışan pencere",str(sum(v for k,v in counts.items() if k!="MEASURED")))])
+        st.caption("Son gözlem: "+str(study.get("observed_at","—"))+" · 1. ve 4. saatlik kapanış · her kaynak ayrı")
+        rows=[]
+        for r in study.get("cohorts",[]):
+            family,asset,instrument,provider,kind,frame,window=r["group"]
+            if target not in ("Tümü",asset): continue
+            rows.append({"Olay":family,"Varlık":asset,"Enstrüman":instrument,"Sağlayıcı":provider,
+                         "Tür":kind,"Kapanış":window,"Olay günü":r["n"],
+                         "Medyan %":r.get("median_pct"),"P10 %":r.get("p10_pct"),"P90 %":r.get("p90_pct"),
+                         "Durum":"Betimsel" if r["status"]=="DESCRIPTIVE_ONLY" else "Yetersiz örnek"})
+        if rows: st.dataframe(pd.DataFrame(rows),hide_index=True,use_container_width=True)
+        if study.get("recent"):
+            with st.expander("Son olay gözlemleri ve eksik pencere kanıtları"):
+                st.dataframe(pd.DataFrame(study["recent"]),hide_index=True,use_container_width=True)
+    st.caption("En az 30 ayrı olay günü olmadan dağılım yok. Ham fiyat değişimi nedensel haber etkisi veya strateji getirisi değildir. Referans fiyatlar işlem yapılabilir fiyat sayılmaz.")
     details("Makro, resmî açıklama, beklenti ve takvim kanıtı",{"macro":macro,"official":official,"consensus":consensus,"calendar":cal,"news":news})
 
 elif nav=="Akış ve korelasyon":

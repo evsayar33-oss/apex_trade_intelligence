@@ -45,6 +45,8 @@ def execute(root,mode,cells,limit,now=None):
             except (Unavailable,ValueError,KeyError,TypeError,IndexError) as e:
                 row={"asset":asset,"decision":{"status":"DATA_UNAVAILABLE","blockers":[str(e)],"broker_order_permission":False}}
             overview.append(row)
+        from .event_study import cycle as event_cycle
+        event_cycle(root,intel["calendar"],observations,now_utc())
         forward_monitor=shadow_cycle(root,state,observations,budget,now)
         health={"available":sum("data" in r for r in overview),"expected":len(ASSETS),"missing":[r["asset"] for r in overview if "data" not in r],"requests_left":budget.left,"state_bytes":size(root)}
         alert=assess(state,health,now)

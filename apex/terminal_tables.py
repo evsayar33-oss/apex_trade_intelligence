@@ -133,3 +133,8 @@ def calendar_tables(events,news,zone,reference=None):
         rows.extend({"Gün":day,"Saat":"—","Tür":"—","Uyarı":"Kayıt yok","Varlık":"—","Olay / haber":"—","Kaynak":None,"Etki kanalı":"—"} for day in days if day not in existing)
         rows.sort(key=lambda r:(r["Gün"],r["Saat"],r["Tür"],r["Olay / haber"]))
     return days,output,excluded
+
+def calendar_counts(days,tables):
+    """Known scheduled events only; zero is not a low-risk classification."""
+    return [[sum(r["Gün"]==day and r["Tür"]=="Takvim" for r in tables[key])
+             for day in days] for key in tables]

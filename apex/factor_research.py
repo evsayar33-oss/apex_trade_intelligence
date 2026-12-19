@@ -5,7 +5,6 @@ import math
 import numpy as np
 import pandas as pd
 from .state import verified_receipts,append_receipt
-from .vendor.drivers import validated_association
 
 def score_context(intel,asset):
     macro=intel.get("macro",{});out={}
@@ -31,6 +30,29 @@ def score_context(intel,asset):
             out[key]=row.get("change",row.get("value"))
     return out
 
+def asof_walk_forward(targets, feature_set):
+    """Retrospective diagnostic with outcome availability purge, not a live forecast."""
+    rows=[(clock,known,[f[k] for k in feature_set],r) for clock,known,f,r in targets if all(k in f for k in feature_set)]
+    if len(rows)<60:return None
+    loss=[];base=[];train_counts=[]
+    for i in range(len(rows)//2,len(rows)):
+        clock,_,features,y_true=rows[i]
+        # Prior row index alone is insufficient: its future outcome may not yet be observed.
+        train=[(x,y) for _,known,x,y in rows[:i] if known<clock]
+        if len(train)<30:continue
+        X=np.array([x for x,_ in train]);y=np.array([y for _,y in train])
+        if not np.isfinite(X).all() or not np.isfinite(y).all() or not np.isfinite(features).all():continue
+        if np.any(np.ptp(X,axis=0)==0):continue
+        mu=X.mean(0);sd=X.std(0);sd=np.where(sd>0,sd,1)
+        Z=(X-mu)/sd;xx=(np.array(features)-mu)/sd
+        coef=np.linalg.solve(Z.T@Z+.1*np.eye(len(feature_set)),Z.T@(y-y.mean()))
+        pred=float(y.mean()+xx@coef)
+        loss.append(abs(y_true-pred));base.append(abs(y_true-y.mean()));train_counts.append(len(train))
+    if len(loss)<30:return None
+    return {"features":feature_set,"mae":float(np.mean(loss)),"baseline_mae":float(np.mean(base)),
+            "test_pairs":len(loss),"min_train_pairs":min(train_counts),
+            "basis":"OUTCOME_AVAILABILITY_PURGED_EXPLORATORY_NOT_VALIDATED"}
+
 def evaluate(root):
     # Market receipts carry first-seen factors in the same immutable observation.
     records=defaultdict(list)
@@ -38,7 +60,7 @@ def evaluate(root):
         for asset in row["assets"]:
             if "data" not in asset:continue
             d=asset["data"];p=asset.get("context",{}).get("reference_price")
-            if p is None:continue
+            if not isinstance(p,(float,int)) or not math.isfinite(p) or p<=0:continue
             key=f"{asset['asset']}|{d['instrument']}|{d['provider']}"
             records[key].append((pd.Timestamp(d["observed_at"]),pd.Timestamp(d["last_closed"]),float(p),asset.get("factors",{})))
     output={}
@@ -47,30 +69,23 @@ def evaluate(root):
         rows=sorted(rows,key=lambda x:x[0]);seen=set();ordered=[]
         for x in rows:
             if x[1] not in seen:seen.add(x[1]);ordered.append(x)
-        rows=ordered[-500:]
+        rows=sorted(ordered,key=lambda x:x[1])[-500:]
         targets=[]
         for x,y,z in zip(rows,rows[1:],rows[2:]):
             if y[1]-x[1]!=pd.Timedelta(hours=1) or z[1]-y[1]!=pd.Timedelta(hours=1) or x[0]>y[1]:continue
-            targets.append((x[3],math.log(z[2]/y[2])))
+            if any(row[0]<row[1] for row in (x,y,z)):continue
+            targets.append((x[0],max(y[0],z[0]),x[3],math.log(z[2]/y[2])))
         if len(targets)<60:
             output[key]={"status":"INSUFFICIENT_PROSPECTIVE_PAIRS","pairs":len(targets)}
             continue
-        common=sorted(set.union(*(set(f) for f,_ in targets))) if targets else []
-        report=[]
+        common=sorted(set.union(*(set(f) for _,_,f,_ in targets))) if targets else []
+        report=[];attempted=0
         for width in (1,2,3):
             for feature_set in combinations(common,width):
-                data=np.array([[f[k] for k in feature_set]+[r] for f,r in targets if all(k in f for k in feature_set)])
-                if len(data)<60 or np.any(np.ptp(data[:len(data)//2,:-1],axis=0)==0):continue
-                n=len(data);start=n//2;loss=[];base=[]
-                # Expanding training, strictly before predicted outcome. Ridge prevents singular fit.
-                for i in range(start,n):
-                    X=data[:i,:-1];y=data[:i,-1];mu=X.mean(0);sd=X.std(0);sd=np.where(sd>0,sd,1)
-                    Z=(X-mu)/sd;xx=(data[i,:-1]-mu)/sd
-                    coef=np.linalg.solve(Z.T@Z+.1*np.eye(width),Z.T@(y-y.mean()))
-                    pred=float(y.mean()+xx@coef)
-                    loss.append(abs(data[i,-1]-pred));base.append(abs(data[i,-1]-y.mean()))
-                report.append({"features":feature_set,"mae":float(np.mean(loss)),"baseline_mae":float(np.mean(base)),"test_pairs":len(loss)})
-                if len(report)>=64:break
-            if len(report)>=64:break
-        output[key]={"status":"DESCRIPTIVE_WALK_FORWARD_ONLY" if report else "NO_ELIGIBLE_FACTORS","pairs":len(targets),"trials":len(report),"results":report}
+                attempted+=1
+                result=asof_walk_forward(targets,feature_set)
+                if result is not None: report.append(result)
+                if attempted>=64:break
+            if attempted>=64:break
+        output[key]={"status":"DESCRIPTIVE_WALK_FORWARD_ONLY" if report else "NO_ELIGIBLE_FACTORS","pairs":len(targets),"trials":attempted,"measured":len(report),"multiple_comparisons_unadjusted":True,"selection_permitted":False,"results":report}
     return output
