@@ -43,7 +43,9 @@ def observed(obs):
     meta=obs.metadata()
     if obs.age<0 or obs.age>(2*3600 if obs.frame=="1h" else 48*3600):
         return {"status":"STALE","data":meta,"regime":"unknown","stress":None,"pressure":None}
-    return {"status":"OBSERVED","data":meta,**features(obs.bars.close,obs.frame)}
+    from .outlook import forecasts
+    return {"status":"OBSERVED","data":meta,**features(obs.bars.close,obs.frame),
+            "outlook":forecasts(obs.bars.close,obs.frame)}
 
 def macro_ranks(values):
     z=pd.Series(values,dtype=float)
@@ -73,7 +75,7 @@ def cycle(root,observations,now=None,fetcher=fetch,budget=None):
         prev=attempts.get(a,{})
         last=stamp(prev.get("at"))
         count=prev.get("count",0) if prev.get("day")==day else 0
-        if count and (prev.get("status")=="OBSERVED" or count>=2 or last is None or now-last<pd.Timedelta(hours=6)):continue
+        if count and ((prev.get("status")=="OBSERVED" and daily.get(a,{}).get("outlook")) or count>=2 or last is None or now-last<pd.Timedelta(hours=6)):continue
         row={"day":day,"at":now.isoformat(),"count":count+1}
         try:
             obs=fetcher(a,"1d",b,now)
@@ -94,7 +96,7 @@ def cycle(root,observations,now=None,fetcher=fetch,budget=None):
     sample={"hour":hour,"observed_at":at,"trigger":trigger,"run_id":run_id,
             "assets":{a:{"status":v["status"],"regime":v.get("regime"),"last_closed":v.get("data",{}).get("last_closed"),
                          "instrument":v.get("data",{}).get("instrument"),"provider":v.get("data",{}).get("provider"),
-                         "stress":v.get("stress"),"pressure":v.get("pressure")} for a,v in hourly.items()}}
+                         "stress":v.get("stress"),"pressure":v.get("pressure"),"outlook":v.get("outlook")} for a,v in hourly.items()}}
     if trigger=="schedule" and run_id and not any(x["hour"]==hour for x in history):
         append_receipt(root,"regime_hour",sample)
         history=(history+[sample])[-48:]

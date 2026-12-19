@@ -57,7 +57,7 @@ def check():
                         page.get_by_text(heading,exact=True).wait_for(timeout=30000)
                         assert page.locator("[data-testid=stException]").count()==0
                         if name=="Akış ve korelasyon":
-                            page.get_by_text("Piyasa stresi ve dolar baskısı",exact=True).wait_for(timeout=30000)
+                            page.get_by_text("Hareket beklentisi",exact=True).wait_for(timeout=30000)
                             page.screenshot(path=str(out/"synthetic-mobile-flow.png"),full_page=True)
                         if name=="Makro / haber":
                             page.get_by_text("USD — Dolar takvimi ve haberleri",exact=True).wait_for(timeout=30000)

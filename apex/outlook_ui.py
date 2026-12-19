@@ -1,0 +1,84 @@
+"""Mobile-first outlook display. Direction colours never encode volatility."""
+from html import escape
+from datetime import datetime,timezone
+import pandas as pd
+from .outlook import VERSION,event_context,consensus_context
+from .flow_context import asset_view,valid_time
+from .dashboard import fmt,number,stamp,label
+
+DIRECTIONS={"up":("↑ Yükseliş","#5ce1b3"),"down":("↓ Düşüş","#ff8493"),"neutral":("↔ Nötr","#f6cb73"),"unknown":("Belirsiz","#a7b9cd")}
+LEVELS={"very_low":"Çok zayıf","low":"Zayıf","normal":"Normal","high":"Güçlü","very_high":"Çok güçlü"}
+def esc(x):return escape(str(x),quote=True)
+def active(record,frame,now):
+    underlying="1d" if frame=="1d" else "1h"
+    if not asset_view(record,underlying,now)["valid"]:return {}
+    f=(record.get("outlook") or {}).get(frame,{})
+    if f.get("version")!=VERSION or f.get("status")!="RESEARCH_ESTIMATE":return {}
+    # Do not keep showing an already elapsed intraday forecast.
+    if frame!="1d" and not valid_time(record.get("data",{}).get("last_closed"),now,int(frame[0])/24):return {}
+    return f
+
+def matrix(rows,frame):
+    parts=[]
+    for asset,f in rows.items():
+        name,color=DIRECTIONS.get(f.get("direction"),DIRECTIONS["unknown"])
+        level=LEVELS.get(f.get("move_level"),"Veri yok")
+        expected=fmt(f.get("median_pct"),2)+"%" if f else "—"
+        parts.append(f'<tr><th scope="row">{esc(asset)}</th><td><strong style="color:{color}">{esc(name)}</strong></td><td><strong style="color:#b5c8e8">{esc(level)}</strong><small>{esc(expected)}</small></td></tr>')
+    return '<table class="apex-matrix" style="font-size:.86rem"><thead><tr><th>Varlık</th><th>Yön hipotezi</th><th>Hareket · %</th></tr></thead><tbody>'+"".join(parts)+'</tbody></table>'
+
+def render(st,monitor,intel,assets,now):
+    st.subheader("Hareket beklentisi")
+    st.caption("Araştırma tahmini · kesin sinyal değil. Yeşil ↑ yükseliş · kırmızı ↓ düşüş · sarı ↔ nötr · gri belirsiz. Mavi ton yalnız hareket büyüklüğü.")
+    clocks={"1h":"1 saat","4h":"4 saat","1d":"1 gün / sonraki gözlem"}
+    frame=st.radio("Beklenti süresi",list(clocks),format_func=clocks.get,horizontal=True,key="outlook_frame")
+    book=monitor.get("daily" if frame=="1d" else "hourly",{})
+    rows={a:active(book.get(a,{}),frame,now) for a in assets}
+    dollar=intel.get("macro",{}).get("DTWEXBGS",{})
+    usd=dollar.get("outlook",{}) if frame=="1d" and valid_time(dollar.get("period"),now,7) and valid_time(dollar.get("first_seen_at"),now,2) else {}
+    if usd.get("version")!=VERSION or usd.get("status")!="RESEARCH_ESTIMATE":usd={}
+    rows={"USD":usd,**rows}
+    st.markdown(matrix(rows,frame),unsafe_allow_html=True)
+    st.caption("Hareket: tahmini mutlak kapanış farkı (medyan), kendi tarihsel normaline göre. USD: günlük geniş dolar endeksi, gecikmeli referans; 1h/4h yok.")
+    asset=st.selectbox("Analiz edilecek varlık",list(rows),key="flow_asset")
+    f=rows[asset];record=book.get(asset,{})
+    st.subheader(asset+" · Beklentinin nedenleri")
+    if f:
+        name,_=DIRECTIONS.get(f.get("direction"),DIRECTIONS["unknown"])
+        st.write(f"**{name} · {LEVELS.get(f.get('move_level'),'—')} hareket.** Tahmini mutlak fark: %{fmt(f['median_pct'],2)}; normal hareketin {fmt(f['relative'],2)} katı.")
+        st.write(f"Referans aralığı: **{fmt(f['lower_price'])} – {fmt(f['upper_price'])}**. Tarihsel ölçeklenmiş mutlak hareketin 80. yüzdelik örneği; kapsama garantisi yok.")
+        st.caption("Başlangıç: "+str(f.get("anchor"))+" · "+str(f["n"])+" geçmiş sonuç · bağımsız ileri doğrulama yok.")
+        if f["direction"]=="unknown":st.info("Yön için tarihsel eğitim ve ayrılmış testte yeterli tutarlı kanıt yok. Hareket büyüklüğü yön belirtmez.")
+        elif f["direction"]=="neutral":st.info("Son beş getirinin trendi zayıf. Fiyatın yatay kalacağı garanti değil.")
+        else:st.write(f"Yön hipotezi geçmişte benzer trend durumunda eğitim ve ayrılmış testte aynı yönde desteklendi ({f['test_hits']}/{f['test_n']} test sonucu). Canlı ileri başarı değildir.")
+        with st.expander("Tahminin tarihsel kontrolü"):
+            st.write(f"Büyüklük testi: {f.get('magnitude_test_n','—')} sonuç. Ölçekli model MAE: {fmt(f.get('magnitude_mae'),5)} · sabit medyan MAE: {fmt(f.get('baseline_mae'),5)}.")
+            st.caption("Ayrılmış geçmiş test; daha düşük hata daha iyi. Gerçek ileri test ve aralık kapsama doğrulaması henüz yok.")
+    else:st.info("Güncel ve yeterli tahmin verisi bulunmuyor. Eksik veri nötr piyasa değildir.")
+    hours={"1h":1,"4h":4,"1d":24}[frame]
+    events=event_context(intel,asset,now,hours)
+    st.markdown("**Hareketi değiştirebilecek ekonomik olaylar**")
+    if events:
+        for e in events[:8]:st.write(f"• {e['event']} · {stamp(e['release_at'])} · {e['basis']}")
+    else:st.write("Seçilen sürede kayıtlı yaklaşan açıklama yok. Takvim eksik olabilir; düşük risk anlamına gelmez.")
+    st.caption("Olaylar ayrı risk uyarısıdır; fiyat aralığına doğrulanmamış etki katsayısı eklenmez.")
+    cons=consensus_context(intel,now)
+    if cons:
+        for c in cons:st.write(f"CPI aylık beklenti: %{c['expected']} · önceki %{c['previous']} · {stamp(c['release_at'])}. Sapma ancak açıklama sonrası bilinir.")
+    else:st.caption("Kilitlenmiş doğrulanmış CPI beklentisi yok.")
+    surprise=(intel.get("consensus") or {}).get("last_surprise") or {}
+    if valid_time(surprise.get("resolved_at"),now,2) and number(surprise.get("difference")) is not None:
+        st.write("Son doğrulanmış CPI sapması: "+fmt(surprise["difference"],2)+" yüzde puan. Pozitif sapma daha yüksek enflasyon; faiz/dolar tepkisi koşullara bağlıdır.")
+    if asset!="USD":
+        from .flow_context import asset_macro_comment,flow_rows
+        st.write(asset_macro_comment(intel.get("macro",{}),asset,now))
+        with st.expander("Akış, rejim ve kaynak ayrıntıları"):
+            from .flow_ui import interpretation_cards
+            view=asset_view(record,"1d" if frame=="1d" else "1h",now)
+            st.write("Gerçekleşen rejim: "+label(view["regime"])+" · oynaklık yüzdeliği: "+fmt(view["stress"],0))
+            st.caption("Stres geçmiş dalgalanma derecesidir, yön veya gelecek hareket olasılığı değildir.")
+            d=view["data"]
+            st.caption(str(d.get("instrument","—"))+" · "+str(d.get("provider","—"))+" · "+stamp(d.get("last_closed")))
+            st.markdown(interpretation_cards(flow_rows(intel,asset,now)),unsafe_allow_html=True)
+    else:st.caption("USD kaynağı: FRED DTWEXBGS · "+str(dollar.get("period","—"))+" · güncel vintage; işlem kotasyonu değil.")
+    return asset

@@ -48,8 +48,8 @@ with patch("urllib.request.urlopen",side_effect=fake_urlopen):
             at.selectbox(key="event_asset").select("Tümü").run();check(at)
             assert len(at.dataframe)==8
         if page=="Akış ve korelasyon":
-            assert any("Stres kaynak kapsamı" in m.value for m in at.markdown)
-            assert any("88/100" in m.value for m in at.markdown)
+            assert any("Yön hipotezi" in m.value for m in at.markdown)
+            assert any("↑ Yükseliş" in m.value and "Güçlü" in m.value for m in at.markdown)
             at.selectbox(key="flow_asset").select("XAU").run();check(at)
             at.selectbox(key="corr_asset").select("BTC").run();check(at)
         if page=="Araştırma":
