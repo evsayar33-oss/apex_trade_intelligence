@@ -10,7 +10,8 @@ from .vendor.fomc_schedule import FOMC_DATES
 BLS_SCHEDULES={
     "CPI":("Consumer Price Index","https://www.bls.gov/schedule/news_release/cpi.htm"),
     "NFP":("Employment Situation","https://www.bls.gov/schedule/news_release/empsit.htm"),
-    "PPI":("Producer Price Index","https://www.bls.gov/schedule/news_release/ppi.htm")}
+    "PPI":("Producer Price Index","https://www.bls.gov/schedule/news_release/ppi.htm"),
+    "JOLTS":("Job Openings and Labor Turnover Survey","https://www.bls.gov/schedule/news_release/jolts.htm")}
 def parse_bls(text,title):
     if title not in text:raise Unavailable("BLS identity")
     rows=re.findall(r'<tr class="release-list-(?:even|odd)-row">\s*<td>([^<]+)</td>\s*<td>([^<]+)</td>\s*<td>([^<]+)</td>',text)
@@ -32,7 +33,7 @@ def calendar(budget,now):
                 if now-pd.Timedelta(days=1)<=date<=now+pd.Timedelta(days=45):
                     items.append({"event":key,"period":period,"release_at":date.isoformat(),"source":url,"basis":"OFFICIAL_BLS_SCHEDULE","assets":["ALL"]})
         except (Unavailable,ValueError,UnicodeError) as e:errors[key]=str(e)
-    from .calendar_extra import parse_bea,parse_eia
+    from .calendar_extra import parse_bea,parse_eia,parse_census_retail
     try:
         # Page year must be explicit, particularly across December/January.
         html=budget.read("https://www.bea.gov/news/schedule").decode("utf-8-sig")
@@ -47,6 +48,8 @@ def calendar(budget,now):
     except (Unavailable,ValueError,UnicodeError) as e:errors["BEA"]=str(e)
     try:items.extend(parse_eia(budget.read("https://www.eia.gov/petroleum/supply/weekly/schedule.php").decode("utf-8-sig"),now))
     except (Unavailable,ValueError,UnicodeError) as e:errors["EIA"]=str(e)
+    try:items.extend(parse_census_retail(budget.read("https://www.census.gov/retail/release_schedule.html").decode("utf-8-sig"),now))
+    except (Unavailable,ValueError,UnicodeError) as e:errors["Census Retail"]=str(e)
     # Pinned Tier1 reviewed policy dates; time convention is indicative, not a live schedule verification.
     for day in FOMC_DATES:
         date=pd.Timestamp(day+" 14:00",tz="America/New_York").tz_convert("UTC")
