@@ -35,6 +35,45 @@ class MonitorTests(unittest.TestCase):
             self.assertEqual(len(calls),7)
             book=cycle(root,[],NOW+pd.Timedelta(hours=6),fetcher)
             self.assertEqual(calls.count("BRENT"),2);self.assertEqual(len(book["history"]),2)
+    def test_daily_legacy_record_repairs_missing_outlook_once(self):
+        calls=[]
+        rng=np.random.default_rng(42)
+        ix=pd.date_range(end=NOW,periods=400,freq="D")
+        close=100*np.exp(np.cumsum(rng.normal(0,.01,len(ix))))
+        bars=pd.DataFrame({"close":close},index=ix)
+        def fetcher(a,frame,*args):
+            calls.append((a,frame))
+            return Observation(a,a,"test","reference",frame,bars,NOW,"none","https://example.com")
+
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)
+            legacy={
+                "daily":{},
+                "daily_attempts":{},
+            }
+            for asset in ASSETS:
+                legacy["daily"][asset]={
+                    "status":"OBSERVED",
+                    "data":{"frame":"1d","last_closed":NOW.isoformat(),"observed_at":NOW.isoformat()},
+                    "regime":"range",
+                }
+                legacy["daily_attempts"][asset]={
+                    "day":NOW.date().isoformat(),
+                    "at":(NOW-pd.Timedelta(hours=2)).isoformat(),
+                    "count":1,
+                    "status":"OBSERVED",
+                }
+            (root/"regime_monitor.json").write_text(__import__("json").dumps(legacy))
+            repaired=cycle(root,[],NOW,fetcher)
+            self.assertEqual(len(calls),len(ASSETS))
+            for asset in ASSETS:
+                outlook=repaired["daily"][asset]["outlook"]["1d"]
+                self.assertEqual(outlook["status"],"RESEARCH_ESTIMATE")
+                self.assertEqual(outlook["version"],"outlook-v1")
+                self.assertEqual(repaired["daily_attempts"][asset]["outlook_repair_version"],"outlook-v1")
+            cycle(root,[],NOW+pd.Timedelta(minutes=20),fetcher)
+            self.assertEqual(len(calls),len(ASSETS))
+
     def test_macro_missing_and_time(self):
         p={"value":20,"period":"2026-12-18","ranks":{"level_rank":{"rank":80,"n":100}}}
         self.assertIsNone(macro_view({"VIXCLS":p},NOW)["stress"])
