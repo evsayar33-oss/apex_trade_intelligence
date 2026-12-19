@@ -36,6 +36,11 @@ with patch("urllib.request.urlopen",side_effect=fake_urlopen):
             assert any("Kalan net kâr" in m.value for m in at.markdown)
         if page=="Makro / haber":
             assert len(at.dataframe)==2
+            assert any("apex-days" in m.value and m.value.count('class="apex-day ')==16 for m in at.markdown)
+            assert any("asset-chip high" in m.value and "USD" in m.value for m in at.markdown)
+            at.selectbox(key="density_asset").select("BTC").run();check(at)
+            assert any("apex-day indirect" in m.value for m in at.markdown)
+
             usd=at.dataframe[0].value
             assert len(set(usd["Gün"]))==16
             assert any("CPI" in x for x in usd["Olay / haber"])
