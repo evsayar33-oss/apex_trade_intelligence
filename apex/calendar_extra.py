@@ -57,7 +57,7 @@ def parse_census_retail(html, now):
         raise ValueError("Census retail schedule identity")
     start = html.find("Advance Monthly Retail Trade Report")
     section = html[start:]
-    end = re.search(r"<h[1-6]\\b", section, re.I)
+    end = re.search(r"<h[1-6]\b", section, re.I)
     if end:
         section = section[:end.start()]
     table_rows = rows(section)
@@ -65,7 +65,7 @@ def parse_census_retail(html, now):
     for row in table_rows:
         joined = " ".join(row)
         if "Release Date" in joined:
-            match = re.search(r"(\\d{1,2}:\\d{2}\\s*[AP]\\.?M\\.?)", joined, re.I)
+            match = re.search(r"(\d{1,2}:\d{2}\s*[AP]\.?M\.?)", joined, re.I)
             if match:
                 clock = match.group(1)
                 break
@@ -75,9 +75,9 @@ def parse_census_retail(html, now):
     for row in table_rows:
         if len(row) < 2:
             continue
-        if not re.fullmatch(r"[A-Z][a-z]+\\s+20\\d{2}", row[0].strip()):
+        if not re.fullmatch(r"[A-Z][a-z]+\s+20\d{2}", row[0].strip()):
             continue
-        if not re.fullmatch(r"[A-Z][a-z]+\\s+\\d{1,2},\\s+20\\d{2}", row[1].strip()):
+        if not re.fullmatch(r"[A-Z][a-z]+\s+\d{1,2},\s+20\d{2}", row[1].strip()):
             continue
         try:
             release = pd.Timestamp(row[1].strip() + " " + clock).tz_localize("America/New_York").tz_convert("UTC")
