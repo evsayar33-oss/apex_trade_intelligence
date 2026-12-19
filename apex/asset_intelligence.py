@@ -122,6 +122,31 @@ def _sibling_factors(intel, asset, now):
                 "status": "Superlab · makro bağlam",
                 "interpretation": meaning + " Doğrulanmış fiyat beklentisi veya emir akışı değildir.",
             })
+    derivatives = (intel.get("derivatives") or {}).get(asset) or {}
+    for key, title, unit, meaning in (
+        ("funding", "Perpetual fonlama oranı", "per_funding_interval",
+         "Borsanın yayımladığı mevcut fonlama oranı kotasyonudur; ödeme zamanı ve aralığı borsaya bağlıdır. Tek başına yön sinyali değildir."),
+        ("open_interest", "Perpetual açık pozisyon", "base_asset",
+         "Açık kontrat miktarıdır. Long/short yönünü veya net spot talebi göstermez."),
+    ):
+        point = (derivatives.get("values") or {}).get(key) or {}
+        if point.get("unit") != unit or not _fresh(point.get("timestamp"), now, 15 / 60):
+            continue
+        value = _num(point.get("value"))
+        if value is None:
+            continue
+        venue = str(point.get("venue") or "unknown").upper()
+        observation = f"{value * 100:+.4f}% / fonlama aralığı" if key == "funding" else f"{value:,.4f} {asset}"
+        rows.append({
+            "factor": f"{title} · {venue}",
+            "observation": observation,
+            "change": "anlık türev piyasa gözlemi",
+            "period": str(point.get("timestamp")),
+            "source": point.get("source"),
+            "status": "Perpetual · türev",
+            "interpretation": meaning + " Spot emir defteri derinliğinden ayrı değerlendirilir.",
+        })
+
     books = (intel.get("order_books") or {}).get(asset) or {}
     for book in books.get("snapshots") or []:
         if not _fresh(book.get("timestamp"), now, 5 / 1440):
