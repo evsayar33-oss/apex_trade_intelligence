@@ -79,9 +79,6 @@ class LiquidityTests(unittest.TestCase):
     def test_two_venue_spot_snapshots_are_kept_separate(self):
         budget = FakeBudget(self.now)
         out = collect_order_books(budget, self.now)
-        self.assertEqual(out["BTC"]["status"], "OBSERVED")
-        self.assertEqual(out["BTC"]["venues_observed"], 2)
-        self.assertEqual({x["venue"] for x in out["BTC"]["snapshots"]}, {"okx", "bybit"})
         self.assertEqual(len(budget.calls), 6)
         self.assertEqual(out["BTC"]["status"], "OBSERVED")
         self.assertEqual(out["BTC"]["venues_observed"], 3)
