@@ -122,6 +122,45 @@ def _sibling_factors(intel, asset, now):
                 "status": "Superlab · makro bağlam",
                 "interpretation": meaning + " Doğrulanmış fiyat beklentisi veya emir akışı değildir.",
             })
+    books = (intel.get("order_books") or {}).get(asset) or {}
+    for book in books.get("snapshots") or []:
+        if not _fresh(book.get("timestamp"), now, 5 / 1440):
+            continue
+        venue = str(book.get("venue") or "unknown").upper()
+        spread = _num(book.get("spread_bps"))
+        if spread is not None:
+            rows.append({
+                "factor": f"Spot bid-ask spread · {venue}",
+                "observation": f"{spread:.2f} baz puan",
+                "change": "anlık alış-satış farkı",
+                "period": str(book.get("timestamp")),
+                "source": book.get("source"),
+                "status": "Emir defteri · spot",
+                "interpretation": "Tek zaman damgalı borsa gözlemi; kalıcı spread veya gerçekleşebilir işlem maliyeti değildir.",
+            })
+        bid_depth = _num(book.get("bid_depth_quote_10bps"))
+        ask_depth = _num(book.get("ask_depth_quote_10bps"))
+        if bid_depth is not None and ask_depth is not None:
+            rows.append({
+                "factor": f"Spot emir defteri derinliği · {venue} · ±10 bp",
+                "observation": f"Bid {bid_depth:,.0f} / Ask {ask_depth:,.0f} USDT",
+                "change": "orta fiyattan 10 baz puan içinde",
+                "period": str(book.get("timestamp")),
+                "source": book.get("source"),
+                "status": "Gözlenen derinlik",
+                "interpretation": "Görünen spot miktarının USDT karşılığıdır. Gizli likiditeyi, iptalleri veya gerçekleşebilir fill miktarını göstermez.",
+            })
+        imbalance = _num(book.get("imbalance_10bps"))
+        if imbalance is not None:
+            rows.append({
+                "factor": f"Spot derinlik dengesizliği · {venue} · ±10 bp",
+                "observation": f"{imbalance * 100:+.1f}%",
+                "change": "bid derinliği eksi ask derinliği / toplam",
+                "period": str(book.get("timestamp")),
+                "source": book.get("source"),
+                "status": "Gözlenen derinlik",
+                "interpretation": "Pozitif değer bid tarafında daha fazla görünen derinliktir. Gelecek fiyat yönü veya agresif işlem akışı değildir.",
+            })
     return rows
 
 
