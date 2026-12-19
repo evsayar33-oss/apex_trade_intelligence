@@ -17,7 +17,7 @@ def serve():
     import urllib.request
     original=urllib.request.urlopen
     def read(req,*args,**kwargs):
-        if getattr(req,"full_url","").startswith("https://raw.githubusercontent.com/evsayar33-oss/apex_trade_intelligence/state/"):
+        if getattr(req,"full_url","").startswith(("https://raw.githubusercontent.com/evsayar33-oss/apex_trade_intelligence/state/","https://api.github.com/repos/evsayar33-oss/apex_trade_intelligence/")):
             return fake_urlopen(req,**kwargs)
         return original(req,*args,**kwargs)
     with patch("urllib.request.urlopen",side_effect=read):
@@ -51,7 +51,7 @@ def check():
                 page.screenshot(path=str(out/f"synthetic-home-{width}.png"),full_page=True)
                 # Selectbox is the first navigation control; use accessible options.
                 if width==390:
-                    for name,heading in [("Akış ve korelasyon","Varlık korelasyonu"),("Araştırma","Tarihsel araştırma kapsamı"),("Plan ve risk","Manuel risk hesabı")]:
+                    for name,heading in [("Akış ve korelasyon","Varlık korelasyonu"),("Araştırma","Tarihsel araştırma kapsamı"),("Makro / haber","Ekonomik takvim"),("Sistem","GitHub Actions — son 30 çalışma"),("Plan ve risk","Manuel risk hesabı")]:
                         page.get_by_role("combobox").first.click()
                         page.get_by_role("option",name=name,exact=True).click()
                         page.get_by_text(heading,exact=True).wait_for(timeout=30000)

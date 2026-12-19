@@ -22,5 +22,9 @@ state={"latest.json":{"observed_at":now,"health":{"available":1},"assets":[test_
        "operations.json":{"modes":{"market":{"status":"OBSERVED","trigger":"schedule","run_id":"123","observed_at":now}}}}
 
 def fake_urlopen(req,**kw):
+    if "/actions/runs?" in req.full_url:
+        return io.BytesIO(json.dumps({"workflow_runs":[{"name":"APEX CI","created_at":now,"event":"push","head_branch":"main","conclusion":"failure","html_url":"https://github.com/example/example/actions/runs/1"}]}).encode())
+    if "/issues?" in req.full_url:
+        return io.BytesIO(json.dumps([{"number":4,"title":"Test issue","updated_at":now,"labels":[],"html_url":"https://github.com/example/example/issues/4"}]).encode())
     return io.BytesIO(json.dumps(state[req.full_url.rsplit("/",1)[-1]]).encode())
 

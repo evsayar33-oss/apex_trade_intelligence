@@ -54,6 +54,17 @@ def snapshot(name):
         return result,None
     except Exception as e: return {},type(e).__name__
 
+@st.cache_data(ttl=300,show_spinner=False)
+def github_read(kind):
+    paths={"runs":"actions/runs?per_page=30","failures":"actions/runs?status=failure&per_page=30","issues":"issues?state=open&per_page=30"}
+    try:
+        url="https://api.github.com/repos/evsayar33-oss/apex_trade_intelligence/"+paths[kind]
+        with urlopen(Request(url,headers={"User-Agent":"APEX terminal","Accept":"application/vnd.github+json"}),timeout=6) as r:
+            raw=r.read(1024*1024+1)
+        if len(raw)>1024*1024: raise ValueError("response capacity")
+        return json.loads(raw),None
+    except Exception as e: return None,type(e).__name__
+
 @st.cache_data(ttl=45,show_spinner=False)
 def chart_data(asset,frame):
     obs=fetch(asset,frame,Budget(8,30))
@@ -190,13 +201,8 @@ elif nav=="Plan ve risk":
     for b in d.get("blockers",[]): st.caption("• "+label(b))
     details("Karar ve ilk görülen ileri plan",{"decision":d,"observed_forward":row.get("observed_forward",{})})
     st.subheader("Manuel risk hesabı")
-    st.caption("Kullanıcının girdilerinden hesaplanır. Gap ve kayma kaybı tahmini aşabilir.")
-    with st.container(border=True):
-        c=st.columns(2);equity=c[0].number_input("Sermaye",min_value=0.,value=0.,key="equity");risk=c[1].number_input("Risk bütçesi (%)",min_value=0.,max_value=100.,value=0.,key="risk")
-        c=st.columns(2);entry=c[0].number_input("Giriş fiyatı",min_value=0.,value=number(plan.get("entry")) or 0.,key=f"entry_{a}");stop=c[1].number_input("SL fiyatı",min_value=0.,value=number(plan.get("stop")) or 0.,key=f"stop_{a}")
-        c=st.columns(2);mult=c[0].number_input("Kontrat çarpanı",min_value=.00001,value=1.,key="mult");cost=c[1].number_input("Toplam maliyet (bp)",min_value=0.,value=float(ASSETS[a].cost_bps),key=f"cost_{a}")
-        try: cards([card_html("Teorik miktar",fmt(position_size(equity,risk,entry,stop,mult,cost),6),"Broker lot adımına yuvarlanmadı")])
-        except ValueError: st.caption("Geçerli değerler girildiğinde miktar hesaplanır.")
+    from apex.risk_ui import render
+    equity,risk=render(a,plan,ASSETS[a].cost_bps,cards)
     st.subheader("Portföy stop riski")
     st.caption("Manuel pozisyon ekle. Risk hesabı netleştirme yapmaz.")
     positions=st.session_state.setdefault("positions",[])
@@ -241,20 +247,28 @@ elif nav=="Makro / haber":
     st.caption("Takvim: "+label(cal.get("status"))+" · Beklentiler: "+label(consensus.get("status"))+" · Saatler UTC")
     target=st.selectbox("Varlığa göre filtrele",["Tümü"]+list(ASSETS),key="event_asset")
     events=[e for e in cal.get("events",[]) if target=="Tümü" or target in e.get("assets",[]) or "ALL" in e.get("assets",[])]
-    for e in sorted(events,key=lambda e:e.get("release_at",""))[:20]:
-        with st.container(border=True):
-            st.write(f"**{e.get('event','Olay')} · {stamp(e.get('release_at'))}**")
-            st.write(e.get("title") or e.get("period") or e.get("event"))
-            st.caption(" · ".join(e.get("assets",[]))+" · "+("Saat teyit gerektirir" if "EXPECTED" in e.get("basis","") else "Kaynak takvimi"))
-            source_link(e.get("source"))
-    if not events: st.caption("Bu filtre için olay kaydı yok.")
-    st.subheader("Resmî haberler")
+    from apex.terminal_tables import event_rows
+    from datetime import datetime, timezone
+    from zoneinfo import ZoneInfo
+    zone=st.selectbox("Saat dilimi",["Europe/Nicosia","Europe/Istanbul","UTC","America/New_York"])
+    st.caption("±1 saat: zaman penceresi uyarısıdır; olay etkisi veya yön tahmini değildir. Haberler yayımlanan başlıklardır.")
     news=[n for n in intel.get("news",[]) if target=="Tümü" or target in n.get("assets",[]) or "ALL" in n.get("assets",[])]
-    for n in news:
-        with st.container(border=True):
-            st.write(n.get("title","—"));st.caption(f"{n.get('publisher','—')} · {stamp(n.get('published_at'))}")
-            source_link(n.get("source"),"Haberi aç")
-    if not news: st.caption("Bu filtre için haber kaydı yok.")
+    records=event_rows(events,news,zone)
+    if records:
+        df=pd.DataFrame(records)
+        dates=sorted(df["Gün"].unique())
+        selection=st.multiselect("Gün seç (boş = tümü)",dates)
+        if selection: df=df[df["Gün"].isin(selection)]
+        daily=df.groupby(["Gün","Tür"]).size().unstack(fill_value=0)
+        z=[[int(daily.loc[d,k]) if k in daily else 0 for k in ("Takvim","Haber")] for d in daily.index]
+        fig=go.Figure(go.Heatmap(z=z,x=["Takvim","Haber"],y=list(daily.index),text=z,texttemplate="%{text}",colorscale=[[0,"#25364a"],[1,"#329d84"]],showscale=False))
+        fig.update_yaxes(autorange="reversed");chart(fig,min(520,max(180,35*len(daily)+55)))
+        st.caption("Sayılar kayıt adetleridir; 0, kaynakta olay bulunmadığını değil görüntülenen kayıtta olmadığını belirtir.")
+        for day,g in df.groupby("Gün",sort=True):
+            st.markdown("**"+day+"**")
+            st.dataframe(g[["Saat","Tür","Uyarı","Varlık","Olay / haber","Kaynak"]],hide_index=True,use_container_width=True,
+                column_config={"Kaynak":st.column_config.LinkColumn("Kaynak",display_text="Aç"),"Olay / haber":st.column_config.TextColumn("Olay / haber",width="large")})
+    else: st.info("Seçilen filtre için olay / haber kaydı yok.")
     details("Makro, resmî açıklama, beklenti ve takvim kanıtı",{"macro":macro,"official":official,"consensus":consensus,"calendar":cal,"news":news})
 
 elif nav=="Akış ve korelasyon":
@@ -342,6 +356,38 @@ elif nav=="Sistem":
             details("Üretim ayrıntısı",v)
     if ox: st.caption("Operasyon kaydı okunamadı: "+ox)
     st.caption("Son operasyon kaydı, 7 günlük schedule sürekliliği veya kabul kanıtı değildir.")
+    from apex.terminal_tables import evidence_errors
+    arc,ax=snapshot("archive_latest.json")
+    problems=evidence_errors(data,research,arc,ops,{"Piyasa state":error,"Araştırma state":rx,"Operasyon state":ox,"Arşiv state":ax})
+    st.subheader("Kaynak ve üretim sorunları")
+    if problems: st.dataframe(pd.DataFrame(problems),hide_index=True,use_container_width=True)
+    else: st.caption("Okunan kayıtlarda hata raporu yok; bu tam sistem sağlığı kanıtı değildir.")
+    st.subheader("GitHub Actions — son 30 çalışma")
+    runs,gherr=github_read("runs")
+    ghrows=[]
+    if isinstance(runs,dict):
+        for run in runs.get("workflow_runs",[]):
+            ghrows.append({"Zaman":stamp(run.get("created_at")),"İş":run.get("name"),"Dal":run.get("head_branch"),"Tetikleme":run.get("event"),"Durum":run.get("conclusion") or run.get("status"),"Kanıt":safe_url(run.get("html_url"))})
+        failures=[v for v in ghrows if v["Durum"] in ("failure","timed_out","cancelled","action_required","startup_failure","stale")]
+        cards([card_html("Görülen çalışma",len(ghrows)),card_html("Başarısız / kesilen",len(failures),"Son 30 kayıt","warn" if failures else "neutral")])
+        if ghrows: st.dataframe(pd.DataFrame(ghrows),hide_index=True,use_container_width=True,column_config={"Kanıt":st.column_config.LinkColumn("Actions",display_text="Aç")})
+    else: st.warning("Actions okunamadı: "+str(gherr or "yanıt geçersiz"))
+    with st.expander("Daha eski başarısız çalışmalar (son 30 failure)"):
+        past,perr=github_read("failures")
+        if isinstance(past,dict):
+            past_rows=[{"Zaman":stamp(v.get("created_at")),"İş":v.get("name"),"Dal":v.get("head_branch"),"Tetikleme":v.get("event"),"Kanıt":safe_url(v.get("html_url"))} for v in past.get("workflow_runs",[])]
+            if past_rows: st.dataframe(pd.DataFrame(past_rows),hide_index=True,use_container_width=True,column_config={"Kanıt":st.column_config.LinkColumn("Log / çalışma",display_text="Aç")})
+            else: st.caption("Bu sorguda başarısız çalışma kaydı yok.")
+        else: st.warning("Başarısız çalışma geçmişi okunamadı: "+str(perr or "yanıt geçersiz"))
+    st.subheader("Açık GitHub sorunları — ilk 30 kayıt")
+    issues,iherr=github_read("issues")
+    if isinstance(issues,list):
+        issue_rows=[{"No":v.get("number"),"Başlık":v.get("title"),"Güncelleme":stamp(v.get("updated_at")),
+                     "Etiket":", ".join(x.get("name","") for x in v.get("labels",[])),"Kanıt":safe_url(v.get("html_url"))} for v in issues if "pull_request" not in v]
+        if issue_rows: st.dataframe(pd.DataFrame(issue_rows),hide_index=True,use_container_width=True,column_config={"Kanıt":st.column_config.LinkColumn("Issue",display_text="Aç")})
+        else: st.caption("İlk sayfada açık Issue kaydı yok.")
+    else: st.warning("Issues okunamadı: "+str(iherr or "yanıt geçersiz"))
+    st.caption("GitHub API önbelleği 5 dk. Son kayıtlar ve raporlanan kaynak hataları; tüm geçmiş logların veya henüz raporlanmamış hataların taraması değildir.")
     details("Sistem sağlığı ve kaynak hataları",{"health":health,"errors":intel.get("errors",{})})
     st.link_button("GitHub Actions",REPO+"/actions")
     st.link_button("Araştırma kapsamı",REPO+"/blob/main/docs/SCOPE.md")
